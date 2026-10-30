@@ -33,7 +33,7 @@ runs-on-slim:
   - linux
   - slim
 imports:
-  - shared/engine-minimax.md
+  - shared/engine-glm.md
   - shared/mcp.md
 ---
 
