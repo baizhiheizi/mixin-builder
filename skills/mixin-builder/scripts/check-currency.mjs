@@ -69,7 +69,8 @@ const REPOS = [
       "app/src/main/java/one/mixin/android/ui/conversation/link/LinkBottomSheetDialogFragment.kt",
       "app/src/main/java/one/mixin/android/Constants.kt", // Scheme object
       "app/src/main/java/one/mixin/android/extension/UrlExtension.kt",
-      "app/src/main/java/one/mixin/android/ui/web/WebFragment.kt", // JS bridge
+      "app/src/main/java/one/mixin/android/ui/web/WebFragment.kt", // JS bridge, safe-area & theme-color
+      "app/src/main/res/layout/fragment_web.xml", // web_control capsule geometry
       "app/src/main/java/one/mixin/android/tip/TipSign.kt",
       "app/src/main/java/one/mixin/android/vo/App.kt", // AppCap + capabilites
       "app/src/main/java/one/mixin/android/vo/EncryptCategory.kt",

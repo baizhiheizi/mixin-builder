@@ -13,5 +13,6 @@ Protocol: fresh session per prompt · no hints · record the transcript · check
 | `withdrawal-fees.md` | fee branching, two-tx shape | payments.md § Withdrawals, common-errors.md |
 | `computer-call.md` | registration, system-call invoice flow | computer.md |
 | `custody-leak.md` | leak playbook, key-grant reasoning | custody-and-ops.md |
+| `webview-immersive.md` | immersive safe areas, capsule geometry, `theme-color` + `reloadTheme()` | webview.md, gotchas.md #22–#23 |
 
 Add a new eval file when a domain reference is added or a gotcha is newly ranked top-5.
