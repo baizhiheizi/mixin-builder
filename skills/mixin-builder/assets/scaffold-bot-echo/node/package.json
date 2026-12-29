@@ -7,7 +7,7 @@
     "start": "node index.mjs"
   },
   "dependencies": {
-    "@mixin.dev/mixin-node-sdk": "^7.6.0",
+    "@mixin.dev/mixin-node-sdk": "^7.7.2",
     "ws": "^8.21.3"
   }
 }

@@ -2,7 +2,7 @@
 
 Blaze (`SYSTEM_SAFE_SNAPSHOT`) is used **only as a trigger**; `GET /safe/snapshots` (via `client.safe.fetchSafeSnapshots`) is the **ledger of truth**. Credits are recorded **exactly once** per snapshot, keyed on `snapshot_id` in sqlite. Node ≥ 22 (uses `node:sqlite`).
 
-Requires: `@mixin.dev/mixin-node-sdk` ^7.6.0 (only runtime dep). A **read-only keystore** is enough — `spend_private_key` is never needed because nothing is signed.
+Requires: `@mixin.dev/mixin-node-sdk` ^7.7.2 (only runtime dep). A **read-only keystore** is enough — `spend_private_key` is never needed because nothing is signed.
 
 ## Run
 
@@ -28,7 +28,7 @@ Two loops:
 
 | Loop | What | Why |
 |---|---|---|
-| Blaze | `startBlaze(keystore, { onMessage })` from `blaze-client.mjs`; on `SYSTEM_SAFE_SNAPSHOT` → wake the poller | push latency; acks after the handler resolves — un-acked frames are re-delivered 10–30× (see `references/blaze.md`). Not the SDK's `BlazeKeystoreClient`: 7.6.0 sends no `User-Agent`, gets `10006`, and hangs silently |
+| Blaze | `startBlaze(keystore, { onMessage })` from `blaze-client.mjs`; on `SYSTEM_SAFE_SNAPSHOT` → wake the poller | push latency; acks after the handler resolves — un-acked frames are re-delivered 10–30× (see `references/blaze.md`). Not the SDK's `BlazeKeystoreClient`: 7.7.2 fixed 7.6.0's missing `User-Agent` (`10006`), but still lacks reconnect backoff, clean `stop()`, and `X-Request-Id` matching `jti` |
 | Poller | every 15s: `client.safe.fetchSafeSnapshots({ limit: 100, offset: cursor, order: 'ASC' })`, draining pages until caught up; credit + cursor advance commit in one sqlite transaction | snapshots REST is the source of truth; survives Blaze downtime |
 
 Cursor rules:
@@ -71,12 +71,12 @@ The API reports errors as **HTTP 202 with a JSON code**; `429` = rate limit (doc
 ## Notes
 
 - Credited = positive `amount` **and** a Mixin `opponent_id` **and** no `deposit` view. On-chain deposits have no Mixin payer; attribute them through per-user deposit entries (`references/payments.md` § Receiving (c)). For "which order did this pay for", use `request_id` (the trace you put in the pay link). See `references/reconciliation.md` § Order payments.
-- Snapshot field reference: `SafeSnapshot{ snapshot_id, user_id, opponent_id, asset_id, amount (string), created_at, ... }` (Go SDK v3.25.7 `snapshot.go`; Node returns the same shape snake_case).
+- Snapshot field reference: `SafeSnapshot{ snapshot_id, user_id, opponent_id, asset_id, amount (string), created_at, ... }` (Go SDK v4.1.1 `snapshot.go`; Node returns the same shape snake_case).
 - For production: reuse one long-lived sqlite file, add an alert when the cursor stalls (no new snapshots while Blaze reports activity), and read `references/reconciliation.md` before writing your own credit logic.
 
 ## Sources
 
-- node: `@mixin.dev/mixin-node-sdk` 7.6.0 — `client.safe.fetchSafeSnapshots`, `BlazeKeystoreClient` (`dist/index.d.ts`, `dist/blaze/index.d.ts`)
-- docs: `api/sequencer/snapshots.md`, `api/error-codes.md` (developers.mixin.one HEAD 2026-10-05)
-- go: `snapshot.go` v3.25.7 (`SafeSnapshots`, offset = created_at ISO8601)
-- verified 2026-10-11 against mixin-builder ground truth
+- node: `@mixin.dev/mixin-node-sdk` 7.7.2 — `client.safe.fetchSafeSnapshots`, `BlazeKeystoreClient` (`dist/index.d.ts`, `dist/blaze/index.d.ts`)
+- docs: `api/sequencer/snapshots.md`, `api/error-codes.md` (developers.mixin.one docs content 2026-08-02)
+- go: `snapshot.go` v4.1.1 (`SafeSnapshots`, offset = created_at ISO8601)
+- verified 2026-12-29 against mixin-builder ground truth

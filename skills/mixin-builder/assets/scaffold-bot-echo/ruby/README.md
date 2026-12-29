@@ -1,6 +1,8 @@
-# Ruby echo bot (mixin_bot ~> 3.0)
+# Ruby echo bot (mixin_bot ~> 4.0)
 
-Requires **Ruby ≥ 4.0**: mixin_bot 3.x declares `required_ruby_version >= 4.0.0`, so `bundle install` fails on 3.4 with "Could not find compatible versions".
+Requires **Ruby ≥ 4.0**: mixin_bot 3.x/4.x declares `required_ruby_version >= 4.0.0`, so `bundle install` fails on 3.4 with "Could not find compatible versions".
+
+Note: published `mixin_bot` `4.0.0` still uses `faye-websocket` / `start_blaze_connect`, and its `base_message_params` still sends `data:` (fixed post-4.0.0 on `main` `f96fbef8` to `data_base64:`).
 
 Minimal Blaze echo bot: replies `echo: <text>` to every inbound `PLAIN_TEXT`.
 

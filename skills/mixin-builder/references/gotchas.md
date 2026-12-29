@@ -1,12 +1,12 @@
 # Gotchas — ranked war stories (symptom → cause → fix)
 
-Ordered by how often they bite (16–19 added 2026-10-12/13, not yet ranked). Each entry: what you see, why it happens, the fix, and how to prevent it. Error-code lookups: `common-errors.md`. Deeper domain context: linked references.
+Ordered by how often they bite (16–25 added 2026-10-12–2026-12-29, not yet ranked). Each entry: what you see, why it happens, the fix, and how to prevent it. Error-code lookups: `common-errors.md`. Deeper domain context: linked references.
 
 ## 1. Blaze retransmit storm → gateway IP block
 
 **Symptom:** every inbound message arrives 10–30×; frame rates of thousands/minute; ~70-minute reconnect storms; eventually your server IP is blocked *per gateway* (bot works from other IPs, dies from yours).
 **Cause:** not acking `ACKNOWLEDGE_MESSAGE_RECEIPT` (or acking frames you never processed and crashing mid-loop). The gateway treats un-acked as undelivered and re-sends, forever.
-**Fix:** ack every frame your handler processed — after processing, not before (Node: `blaze-client.mjs` in the echo scaffold acks after the handler, since the SDK's `BlazeKeystoreClient` can't connect, see #19; `SyncAck() bool` in Go `BlazeListener`, `blaze_ack_policy :after_handler` in the Ruby Puma plugin) — plus one global reconnect backoff (1s→2s→…→60s, jitter). Handlers stay idempotent on `message_id` because at-least-once redelivery is a design property, not a bug.
+**Fix:** ack every frame your handler processed — after processing, not before (Node: `blaze-client.mjs` in the echo scaffold acks after the handler and adds jittered backoff — `7.7.2` fixed `7.6.0`'s missing User-Agent `10006` bug, see #19; `SyncAck() bool` in Go `BlazeListener`, `blaze_ack_policy :after_handler` in the Ruby Puma plugin) — plus one global reconnect backoff (1s→2s→…→60s, jitter). Handlers stay idempotent on `message_id` because at-least-once redelivery is a design property, not a bug.
 **Evidence:** ohmy.xin incident 2026-09-28 (5,794 frames/min observed). Details: `blaze.md` § ACK semantics, § Reconnect doctrine, § Case study.
 
 ## 2. Change-UTXO not yet spendable → "insufficient" with balance showing
@@ -114,11 +114,11 @@ Ordered by how often they bite (16–19 added 2026-10-12/13, not yet ranked). Ea
 **Cause:** legacy keystore shape (`client_id`, `private_key` base64url, `pin_token`) fed to code expecting `app_id`, `session_private_key` hex, `server_public_key`.
 **Fix:** map the fields (`identity-and-keys.md` § Keystore formats), or let `probe.mjs` / Ruby `MixinBot.configure` accept both. Verify with `node scripts/probe.mjs me --keystore ks.json` before writing any code.
 
-## 19. `10006 Update required` from a hand-rolled HTTP client
+## 19. `10006 Update required` from a hand-rolled HTTP client or old Node Blaze SDK
 
-**Symptom:** every signed request from your own `fetch` code returns HTTP 202 `{"code":10006,"description":"Update required."}`, while SDK REST calls with the same keystore work. Or a Node bot using the SDK's `BlazeKeystoreClient` never receives a single message and logs nothing (the WebSocket handshake gets the same 202 and the SDK waits forever). Easy to misread as a broken keystore or a dashboard setting.
-**Cause:** api.mixin.one and blaze.mixin.one check `User-Agent`. Missing, `node` (Node's `fetch` default) and `x` are rejected; `name/version` strings such as `my-bot/1.0`, `Go-http-client/1.1`, `axios/1.7.9` pass. Node's `ws` library (used by the SDK's Blaze client) sends none. Live-checked 2026-10-13 with the same JWT.
-**Fix:** set an explicit `User-Agent` such as `my-bot/1.0` on every HTTP request and WebSocket handshake. Go (`Bot-API-Go-Client` for REST, Go's default for Blaze) and Ruby (`mixin_bot/<version>`) already do. For Node Blaze use `assets/scaffold-bot-echo/node/blaze-client.mjs`. `common-errors.md` 10006.
+**Symptom:** every signed request from your own `fetch` code returns HTTP 202 `{"code":10006,"description":"Update required."}`, while SDK REST calls with the same keystore work. Or a Node bot using `@mixin.dev/mixin-node-sdk` ≤ `7.6.0`'s `BlazeKeystoreClient` never receives a single message and logs nothing (the WebSocket handshake gets the same 202 and waits forever). Desktop clients requesting deprecated scopes like `PHONE:WRITE` can also trigger `10006` (`flutter-app` `824a006a`). Easy to misread as a broken keystore or dashboard setting.
+**Cause:** `api.mixin.one` and `blaze.mixin.one` check `User-Agent`. Missing, `node` (Node's `fetch` default) and `x` are rejected; `name/version` strings such as `my-bot/1.0`, `Go-http-client/1.1`, `axios/1.7.9` pass. Node's `ws` library sends none unless explicitly set (live-checked 2026-10-13; fixed in Node SDK `7.7.2` with default `mixin-node-sdk/7.7.2` and `BlazeOptions.userAgent`).
+**Fix:** set an explicit `User-Agent` such as `my-bot/1.0` on every HTTP request and WebSocket handshake, and drop unneeded scopes like `PHONE:WRITE`. Go v4 (`bot.SetUserAgent("my-app/1.0")`, now also sent on Blaze with a warning if default/empty), Ruby (`mixin_bot/<version>`), Node SDK `7.7.2+`, and Dart 2.0+ already send a UA. For Node Blaze, `assets/scaffold-bot-echo/node/blaze-client.mjs` is still preferred for backoff, clean `stop()`, and `X-Request-Id`. `common-errors.md` 10006.
 
 ## 20. Bot suddenly receives only ciphertext — `ENCRYPTED` capability
 
@@ -143,3 +143,15 @@ Ordered by how often they bite (16–19 added 2026-10-12/13, not yet ranked). Ea
 **Symptom:** toggling in-app Light/Dark leaves Mixin's native status bar and top-right capsule stuck on the old color, or native chrome falls back to default colors regardless of your CSS theme token.
 **Cause:** three traps: (1) Android (`setStatusBarColor` → `color.toColorInt()`) and iOS (`reloadTheme` → `UIColor(hexString:)`) accept **hex `#RRGGBB` only** — CSS Color 4 strings like `oklch()`, `rgb()`, or `hsl()` are rejected; (2) Android's `themeColorScript` reads the **first** `<meta name="theme-color">` while iOS's `Script.getThemeColor` reads the **last**, so duplicate tags disagree across platforms; (3) updating `<meta name="theme-color">` alone does not repaint native chrome.
 **Fix:** keep exactly one `<meta name="theme-color">` tag, always write `#RRGGBB` hex, and call `window.MixinContext.reloadTheme()` (Android) / `window.webkit.messageHandlers.reloadTheme.postMessage("")` (iOS) in `try/catch` whenever `content` changes. Also re-sync from stored preference on full-page morphs (e.g., Turbo `morph` on locale switch) so SSR defaults don't clobber the user's theme. `webview.md` § Theme.
+
+## 24. 401 / `request_id_mismatch` on hand-rolled JWTs (5-minute expiry & `jti == X-Request-Id`)
+
+**Symptom:** previously working raw HTTP/WebSocket signing starts returning `401 Unauthorized` or `request_id_mismatch` (especially after upgrading SDKs or running with a drifted host clock).
+**Cause:** three tightened JWT checks (synced across Go v4, Node `7.7.2`, Ruby `4.0.0`, and mobile clients as of Dec 2026): (1) max token lifetime is now **5 minutes** (`exp - iat ≤ 300s`; older examples signed 30-min tokens); (2) **`X-Request-Id` must match the JWT `jti` claim** on every request; (3) client clock-skew tolerance narrowed (Android `2e774a42` lowered the warning threshold from 5 min to **1 min**).
+**Fix:** mint a fresh JWT per request with `exp = iat + 300`, generate one UUID and send it in both `jti` and the `X-Request-Id` header (see `scripts/probe.mjs` and `assets/scaffold-bot-echo/node/blaze-client.mjs`), and keep host clocks NTP-synced. `identity-and-keys.md` § Request auth.
+
+## 25. Node Blaze `msg.data` is `undefined` (server & SDKs dropped `data` for `data_base64`)
+
+**Symptom:** a bot handler reading `msg.data` or passing `{ parse: true }` to `BlazeKeystoreClient` suddenly receives `undefined` / fails to parse messages after a server or SDK upgrade.
+**Cause:** as of Dec 2026, Mixin sends message payloads **exclusively** as unpadded base64url in `data_base64` — there is no `data` field on the wire. Node SDK `7.7.2` removed `MessageView.data`, `TransferData`, and `BlazeOptions.parse`; iOS (`f9aad58e`), Android (`91049881`, `ce7e9cc5`), Desktop (`b64be960`), and Dart SDK `3.0.0` (`b8c837ff`) all migrated. (Ruby `mixin_bot` `4.0.0` `base_message_params` still wrote `data:` on outbound sends — fixed post-`4.0.0` on `main` `f96fbef8` to `data_base64:`.)
+**Fix:** read `msg.data_base64` directly, decode accepting both unpadded base64url (`-`/`_`) and standard padded base64, then `JSON.parse` for JSON categories (`APP_CARD`, `SYSTEM_SAFE_SNAPSHOT`, etc.). `blaze.md` § Wire protocol.

@@ -40,8 +40,8 @@ Each rail exists because skipping it loses money or floods the network. Expanded
 2. **Probe before coding**: `node scripts/probe.mjs me --keystore ks.json` shows whether auth works and whether the app is Safe-registered (`has_safe`, not just a successful response). `probe.mjs outputs` gives exact balances per `asset_id`. All probes are read-only.
 3. **Not registered?** You can receive messages but not send money: TIP migrate, then register (`identity-and-keys.md` § TIP PIN, § Sequencer registration).
 4. **Start from a scaffold** (`assets/`): echo bot (Go/Node/Ruby), OAuth web login, payment watcher. Use a second "test" app for development, never the production keystore. All three echo bots were run end to end against the live network on 2026-10-13.
-   - **Node:** don't use the SDK's `BlazeKeystoreClient` (7.6.0). It sends no `User-Agent`, gets `10006`, and hangs silently. Use the scaffold's `blaze-client.mjs`. Any raw `fetch` needs a `User-Agent: name/version` too (`gotchas.md` #19).
-   - **Ruby:** `mixin_bot` 3.x needs Ruby ≥ 4.0.
+   - **Node:** `7.7.2` fixed `BlazeKeystoreClient`'s `10006` UA bug (and removed `msg.data`/`parse`), but `assets/scaffold-bot-echo/node/blaze-client.mjs` is still recommended for reconnect backoff, clean stop, and `X-Request-Id`. Any raw `fetch` needs `User-Agent: name/version`, 5-min JWT `exp`, and `X-Request-Id == jti` (`gotchas.md` #19, #24–#25).
+   - **Ruby:** `mixin_bot` 3.x/4.x needs Ruby ≥ 4.0.
 5. **Pin `asset_id`s, not symbols**: "USDT" is several assets on several chains (`concepts.md` § Asset model).
 
 ## Task routing
@@ -57,10 +57,10 @@ Each rail exists because skipping it loses money or floods the network. Expanded
 | "What's my bot's balance / is it registered?" | `payments.md` § UTXO model | `scripts/probe.mjs me`, `outputs`, `snapshots` |
 | Send transfers, multisig, withdrawals (fees!), inscriptions | `payments.md` | — |
 | Trading/swap/perps inside Messenger (Route API, MR-ACCESS auth) | `payments.md` § Route API | — |
-| Bot inbox oddities: ciphertext arrivals, group addressing, card not rendering | `gotchas.md` #20–#21, `messaging.md` § capabilities | — |
+| Bot inbox oddities: ciphertext arrivals, group addressing, card not rendering, missing `msg.data` | `gotchas.md` #20–#21, #25, `messaging.md` § capabilities | — |
 | "why is my balance wrong" / UTXO dust / consolidation | `payments.md` § Dust & consolidation, `gotchas.md` | `scripts/probe.mjs outputs` |
 | Mixin login for a web app (OAuth, PKCE, scopes) | `identity-and-keys.md` | `assets/scaffold-oauth-web/` |
-| Keystore anatomy/formats, keys, TIP PIN, Sequencer registration, sub-accounts, 401 on first call | `identity-and-keys.md` | `scripts/probe.mjs me` |
+| Keystore anatomy/formats, keys, TIP PIN, Sequencer registration, sub-accounts, 401 / `request_id_mismatch` | `identity-and-keys.md`, `gotchas.md` #18, #24 | `scripts/probe.mjs me` |
 | Key leaked / custody / backups / testing / deploy / rate limits | `custody-and-ops.md` | — |
 | Ledger reconciliation, credit-once, cursors, monitoring | `reconciliation.md` | `assets/scaffold-payment-watcher/` |
 | Solana through Mixin (Computer/MVM): register user, system calls, fees, nonces | `computer.md` | — |
@@ -93,7 +93,7 @@ Mixin skills historically died by inventing SDK symbols (~25 fabricated Go funct
 
 Verified against (full matrix + re-verify steps: `references/compatibility.md`):
 
-- Go `bot-api-go-client/v3` **v3.25.7** · Node `@mixin.dev/mixin-node-sdk` **7.6.0** · Ruby `mixin_bot` **3.0.2** · docs content last changed **2026-08-02** · `computer.mixin.one` **v0.9.1** (7 members / threshold 5, registration 0.001 XIN) · clients audited **2026-10-17** (ios-app v6.3.4, android-app master, flutter-app v6.3.1 desktop — SHAs in compatibility.md) — all checked **2026-10-11** (SDKs) / **2026-10-17** (clients).
+- Go `bot-api-go-client/v4` **v4.1.1** · Node `@mixin.dev/mixin-node-sdk` **7.7.2** · Ruby `mixin_bot` **4.0.0** · docs content last changed **2026-08-02** · `computer.mixin.one` **v0.10.2** (7 members / threshold 5, registration 0.001 XIN) · clients audited **2026-12-29** (ios-app v7.3.0, android-app v7.3.1, flutter-app v7.1.6 desktop, `mixin_bot_sdk_dart` v3.0.0 — SHAs in `compatibility.md`) — all checked **2026-12-29**.
 
 Before relying on SDK specifics (or if anything here contradicts the installed SDK), run:
 

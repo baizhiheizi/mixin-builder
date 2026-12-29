@@ -1,21 +1,21 @@
 # Common errors — code → cause → fix
 
-Mixin returns errors as HTTP **202** with a JSON `{code, description, extra}` envelope (and HTTP 500 for true server faults). Source: docs `api/error-codes.md`, verified 2026-10-11; SDK exposure: Go `error.go` (`Error{Status, Code, Description, Extra}`), Node `ResponseError{code, description, status, extra, requestId}`, Ruby `MixinBot::APIError` (`retryable?`, `throttle?`).
+Mixin returns errors as HTTP **202** with a JSON `{code, description, extra}` envelope (and HTTP 500 for true server faults). Source: docs `api/error-codes.md`, re-verified 2026-12-29; SDK exposure: Go `error.go` (`Error{Status, Code, Description, Extra}`), Node `ResponseError{code, description, status, extra, requestId}`, Ruby `MixinBot::APIError` (`retryable?`, `throttle?`).
 
 ## Envelope codes
 
 | Code | Meaning | Cause you most likely have | Fix |
 |---|---|---|---|
 | 400 | body can't be parsed | malformed JSON, wrong content type | serialize with the SDK; `Content-Type: application/json` |
-| 401 | Unauthorized | bad/expired JWT, signed URI ≠ request URI (query included), wrong key (session vs OAuth), missing `X-Request-Id` | re-sign per request; sign `method+uri+body` exactly as sent; check `identity-and-keys.md` § Request auth |
+| 401 | Unauthorized | bad/expired JWT, `exp - iat > 300s` (5-min max), `X-Request-Id != jti` (`request_id_mismatch`), clock skew (> 1 min), signed URI ≠ request URI (query included), wrong key (session vs OAuth) | re-sign per request with `exp = iat + 300`; send the exact same UUID in `X-Request-Id` and `jti`; sync NTP; sign `method+uri+body` as sent (`identity-and-keys.md`, `gotchas.md` #24) |
 | 403 | Forbidden | scope missing (OAuth) or endpoint needs different auth | request the scope (`PROFILE:READ` is mandatory); use bot keystore where user token used |
 | 404 | endpoint not found | typo'd path, or legacy path on Sequencer era | check endpoint against `payments.md`/docs `api/sequencer/*` |
 | 429 | Too Many Requests | rate limit (numbers undocumented) | global backoff, batch endpoints, Blaze over polling — `custody-and-ops.md` § Rate limits & retries |
 | 10002 | invalid field — **detail in `extra`** | schema violation (amount float, bad uuid, over-long field) | read `extra`; fix field; don't retry unchanged |
-| 10006 | app update required | **missing or non-`name/version` `User-Agent`** on a REST call or the Blaze WebSocket handshake: Node's `fetch` sends `node`, and the `ws` library (Node SDK 7.6.0 `BlazeKeystoreClient`) sends none (live-checked 2026-10-13) | send `User-Agent: my-bot/1.0` or similar; for Node Blaze use the echo scaffold's `blaze-client.mjs` (→ gotchas.md #19) |
+| 10006 | app update required | **missing or non-`name/version` `User-Agent`** on hand-rolled `fetch`/`ws` or older Node SDK ≤ `7.6.0` `BlazeKeystoreClient` (fixed in `7.7.2`); also invalid session scopes such as `PHONE:WRITE` (`flutter-app` `824a006a`) | send `User-Agent: my-bot/1.0`; upgrade Node SDK to `7.7.2+` (or use `blaze-client.mjs`); drop `PHONE:WRITE` if unneeded (→ `gotchas.md` #19) |
 | 10104 | address generating | deposit entry being provisioned | retry later (minutes) |
 | 10105 | locked by another transaction | outputs already referenced by a pending tx | wait for settle or use other outputs; same trace retry is safe |
-| 20116 | group chat is full | >256 participants | split groups / circles |
+| 20116 | group chat is full | >1024 participants (`flutter-app` `kMaxGroupParticipants`) | split groups / circles |
 | 20117 | Insufficient balance | spendable (unspent!) total < amount+fee | check `safeOutputs` sum, not UI balance; consolidate (`payments.md` § Dust & consolidation) |
 | 20120 | Transfer amount too small | below asset dust | raise amount or skip; never pad-and-split into dust sends |
 | 20123 | too many apps | app quota on the account | free tier = 2 apps (`app.properties()`) |

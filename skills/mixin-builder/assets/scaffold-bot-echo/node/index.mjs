@@ -10,7 +10,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { MixinApi } from '@mixin.dev/mixin-node-sdk';
-// Not the SDK's BlazeKeystoreClient: it sends no User-Agent and hangs on a 10006 handshake (see blaze-client.mjs).
+// Not the SDK's BlazeKeystoreClient: 7.7.2 fixed 7.6.0's missing User-Agent (10006), but lacks backoff, clean stop, and X-Request-Id (see blaze-client.mjs).
 import { startBlaze } from './blaze-client.mjs';
 
 const USAGE = `usage: node index.mjs [--keystore path]   (or set $KEYSTORE)

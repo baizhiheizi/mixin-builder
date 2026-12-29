@@ -1,13 +1,13 @@
 // Mixin payment watcher — Blaze (SYSTEM_SAFE_SNAPSHOT) as a *trigger*,
 // GET /safe/snapshots as the ledger of truth, credit-once via node:sqlite.
 //
-// Verified symbols (mixin-builder references/compatibility.md 2026-10-11, @mixin.dev/mixin-node-sdk 7.6.0):
+// Verified symbols (mixin-builder references/compatibility.md 2026-12-29, @mixin.dev/mixin-node-sdk 7.7.2):
 //   MixinApi({ keystore }) -> client.safe.fetchSafeSnapshots({ asset?, offset?, limit?, order? })
-//   Blaze via ./blaze-client.mjs, not the SDK's BlazeKeystoreClient: 7.6.0 sends no User-Agent, the
-//   gateway answers the handshake with 10006 "Update required" and the SDK hangs silently (live-checked 2026-10-13).
-//   Message category SYSTEM_SAFE_SNAPSHOT arrives on Blaze.
+//   Blaze via ./blaze-client.mjs, not the SDK's BlazeKeystoreClient: 7.7.2 fixed 7.6.0's missing User-Agent
+//   (10006), but still lacks backoff, clean stop(), and X-Request-Id matching JWT jti.
+//   Message category SYSTEM_SAFE_SNAPSHOT arrives on Blaze (payload in data_base64 only).
 // Protocol: GET /safe/snapshots?offset=<created_at RFC3339NANO>&order=ASC — docs api/sequencer/snapshots.md.
-//   `order` is not in the docs or in Node's SafeSnapshotsRequest type, but the Ruby gem (mixin_bot 3.0.2
+//   `order` is not in the docs or in Node's SafeSnapshotsRequest type, but the Ruby gem (mixin_bot 4.0.0
 //   safe_snapshots) sends it and axios passes it through. The watcher asserts the page really is
 //   ascending and past the cursor, and stops loudly if not. Check with `probe.mjs snapshots`.
 // Errors: HTTP 202 + code 429 = rate limit; backoff and retry (docs api/error-codes.md).
@@ -216,7 +216,11 @@ startBlaze(keystore, {
   onMessage(msg) {
     // Any SYSTEM_SAFE_SNAPSHOT nudges the poller; reconciliation still reads /safe/snapshots.
     if (msg?.category === 'SYSTEM_SAFE_SNAPSHOT') {
-      console.log(`blaze trigger: ${msg.category} snapshot=${msg.data?.snapshot_id ?? '?'} — polling`);
+      let snapshotId = '?';
+      try {
+        snapshotId = JSON.parse(Buffer.from(msg.data_base64 ?? '', 'base64').toString('utf8'))?.snapshot_id ?? '?';
+      } catch { /* ignore malformed notification payload; poller is source of truth */ }
+      console.log(`blaze trigger: ${msg.category} snapshot=${snapshotId} — polling`);
       wakePoller?.();
     }
     return Promise.resolve();

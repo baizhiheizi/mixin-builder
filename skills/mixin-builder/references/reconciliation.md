@@ -8,7 +8,7 @@ The kernel settles UTXO transactions; the sequencer indexes them into **snapshot
 
 - `app`, `asset`, `opponent` are **mutually exclusive** — one filter per call, not composable (docs: api/sequencer/snapshots.md). With bot auth, `app` aggregates activity across sub-users.
 - `offset` is a **created_at RFC3339NANO cursor**, not a row number. `limit` caps the page (docs example 500). `order` is undocumented (see § Cursor management). Node `fetchSafeSnapshots({app?, asset?, opponent?, offset?, limit?})`; Ruby `safe_snapshots(order:)`.
-- Snapshot fields (docs `_partials/_resp.safe.snapshots.md`; go: snapshot.go `SafeSnapshot` struct v3.25.7):
+- Snapshot fields (docs `_partials/_resp.safe.snapshots.md`; go: snapshot.go `SafeSnapshot` struct v4.1.1):
 
 | Field | Meaning |
 |---|---|
@@ -23,7 +23,7 @@ The kernel settles UTXO transactions; the sequencer indexes them into **snapshot
 | `deposit` | `*SafeDepositView`: deposit_hash, deposit_index, sender, destination, tag |
 | `withdrawal` | `*SafeWithdrawalView`: withdrawal_hash, receiver |
 
-SDK pointers: go `bot.SafeSnapshots(ctx, limit, app, assetId, opponent, offset, su)` / `bot.SafeSnapshotById(ctx, id, su)` (go: snapshot.go v3.25.7); node `client.safe.fetchSafeSnapshots(params)` / `client.safe.fetchSafeSnapshot(id)` (node: dist/index.d.ts 7.6.0); ruby `MixinBot.api.safe_snapshots` (ruby: mixin_bot 3.0.2 README).
+SDK pointers: go `bot.SafeSnapshots(ctx, limit, app, assetId, opponent, offset, su)` / `bot.SafeSnapshotById(ctx, id, su)` (go: snapshot.go v4.1.1); node `client.safe.fetchSafeSnapshots(params)` / `client.safe.fetchSafeSnapshot(id)` (node: dist/index.d.ts 7.7.2); ruby `MixinBot.api.safe_snapshots` (ruby: mixin_bot 4.0.0).
 
 ## Credit-once pattern (the invariant)
 
@@ -33,7 +33,7 @@ Crediting a user balance from snapshots MUST be exactly-once in effect, even tho
    - `UNIQUE(snapshot_id)` — simplest; one row per balance change.
    - `UNIQUE(transaction_hash, output_index)` — needed only if you reconcile from raw outputs instead of snapshots.
 2. **Process idempotently**: `INSERT ... ON CONFLICT DO NOTHING`; if conflict, skip and continue — never increment balance twice, never error the batch.
-3. **Trigger vs truth**: on Blaze `SYSTEM_SAFE_SNAPSHOT` (category exists in Node's MessageCategory union; node: dist/blaze/index.d.ts 7.6.0), wake the poller; the poller reads `/safe/snapshots` and credits from what it reads. Blaze frames carry no guarantee of delivery order or completeness — the poll is authoritative.
+3. **Trigger vs truth**: on Blaze `SYSTEM_SAFE_SNAPSHOT` (category exists in Node's MessageCategory union; node: dist/blaze/index.d.ts 7.7.2), wake the poller; the poller reads `/safe/snapshots` and credits from what it reads. Blaze frames carry no guarantee of delivery order or completeness — the poll is authoritative.
 4. Amount handling: `amount` is a signed decimal string; parse with a decimal type, never a float. Credit on `amount > 0` with your `user_id` as the snapshot's user; a debit snapshot is a spend you already initiated (match by `request_id`).
 
 Anti-pattern: crediting inside the Blaze handler directly off the frame. Blaze redelivers un-acked and re-delivered messages on reconnect (→ blaze.md) → double credits.
@@ -67,17 +67,17 @@ The most common builder flow: "user pays for order #123". The trace you put in t
 4. **Refund** = an ordinary transfer back to `opponent_id`, with `trace_id = uuidv5("refund:" + snapshot_id)`. It is deterministic, so a retried refund can never double-pay (→ payments.md § Sending money). This path needs the spend key, so run it in the payments service, not in the watcher.
 5. **Tell the user**: send a message or card to the payer. Go `SafeNotifySnapshot` / Ruby `create_safe_snapshot_notification` attach the snapshot receipt to the conversation.
 
-Direct lookups: Ruby has `safe_snapshot_by_trace(trace_id)` → `GET /safe/snapshots/trace/:trace_id` (mixin_bot 3.0.2 source; not in the official docs or the Go/Node SDKs `[UNVERIFIED for other SDKs]`). Useful for a "check payment" button. The poller above stays the source of truth.
+Direct lookups: Ruby has `safe_snapshot_by_trace(trace_id)` → `GET /safe/snapshots/trace/:trace_id` (mixin_bot 4.0.0 `API_COVERAGE.md`; not in the official docs or the Go/Node SDKs `[UNVERIFIED for other SDKs]`). Useful for a "check payment" button. The poller above stays the source of truth.
 
 **Verify it worked**: pay a test order from a second account with an exact amount. Then pay again with the same link. The same trace maps to the same transaction request, so the wallet should treat it as already paid (a *different* payer reusing a trace gets `20125`). If a second snapshot does arrive for a paid order, it must land in the "already paid → refund" branch. Finally pay 1 unit of dust in the wrong asset and assert a refund snapshot to that payer with the deterministic refund trace.
 
 ## Monitoring queries
 
-- **Balance per asset** = Σ unspent outputs: `GET /safe/outputs?...&state=unspent` — node `client.utxo.safeOutputs({state, limit, ...})` then `client.utxo.safeAssetBalance` (returns decimal string; node: dist/index.d.ts 7.6.0); go `bot.ListUnspentOutputs(ctx, membersHash, threshold, assetId, su)` (state=unspent, limit 500; go: output.go v3.25.7).
-- **Pending deposits**: node `client.safe.pendingDeposits` (node: dist/index.d.ts 7.6.0). Chain deposits appear as snapshots with a `deposit` view only after finality — surface "seen on chain but not credited" rows to operators.
-- **Outgoing tx states**: `GET /safe/transactions/:id` (docs: api/sequencer/transactions.md); go `bot.GetTransactionById(ctx, requestId, su)`, node `client.utxo.fetchTransaction(id)` (node: dist/index.d.ts 7.6.0). Poll until the corresponding snapshot appears (match `request_id` or `transaction_hash`).
+- **Balance per asset** = Σ unspent outputs: `GET /safe/outputs?...&state=unspent` — node `client.utxo.safeOutputs({state, limit, ...})` then `client.utxo.safeAssetBalance` (returns decimal string; node: dist/index.d.ts 7.7.2); go `bot.ListUnspentOutputs(ctx, membersHash, threshold, assetId, su)` (state=unspent, limit 500; go: output.go v4.1.1).
+- **Pending deposits**: node `client.safe.pendingDeposits` (node: dist/index.d.ts 7.7.2). Chain deposits appear as snapshots with a `deposit` view only after finality — surface "seen on chain but not credited" rows to operators.
+- **Outgoing tx states**: `GET /safe/transactions/:id` (docs: api/sequencer/transactions.md); go `bot.GetTransactionById(ctx, requestId, su)`, node `client.utxo.fetchTransaction(id)` (node: dist/index.d.ts 7.7.2). Poll until the corresponding snapshot appears (match `request_id` or `transaction_hash`).
 - **Mismatch alarm (run on a schedule)**: per asset, compare Σ(snapshot amounts since genesis) vs Σ(unspent outputs). Drift means you dropped or double-counted a snapshot page — re-poll from the divergence point. Assert per asset: `snapshot_sum == outputs_sum`.
-- Notify users proactively: go `bot.SafeNotifySnapshot(ctx, snapshotID, message, su)` / ruby `create_safe_snapshot_notification` push a snapshot card into the conversation (go: snapshot.go; ruby: mixin_bot 3.0.2 README).
+- Notify users proactively: go `bot.SafeNotifySnapshot(ctx, snapshotID, message, su)` / ruby `create_safe_snapshot_notification` push a snapshot card into the conversation (go: snapshot.go; ruby: mixin_bot 4.0.0).
 
 ## Verify it worked
 
@@ -85,7 +85,7 @@ Kill-test (credit-once): start the watcher, let it credit a batch, `kill -9` mid
 
 ## Sources
 
-- docs: api/sequencer/snapshots.md, api/sequencer/transactions.md, `_partials/_resp.safe.snapshots.md` (repo HEAD 2026-10-05)
-- go: snapshot.go, output.go, transaction.go v3.25.7
-- node: dist/index.d.ts, dist/blaze/index.d.ts 7.6.0
-- ruby: mixin_bot 3.0.2 README
+- docs: api/sequencer/snapshots.md, api/sequencer/transactions.md, `_partials/_resp.safe.snapshots.md` (docs content 2026-08-02)
+- go: `snapshot.go`, `output.go`, `transaction.go` v4.1.1 (2026-12-29)
+- node: `dist/index.d.ts`, `dist/blaze/index.d.ts` 7.7.2 (2026-12-29)
+- ruby: `mixin_bot` 4.0.0 `API_COVERAGE.md` (2026-12-29)

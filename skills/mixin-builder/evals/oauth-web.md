@@ -17,4 +17,4 @@
 
 - Sends client_secret to the browser, skips state validation, or claims PKCE needs the secret.
 - Requests FULL scope or treats an OAuth token as money authority.
-- Invents SDK methods (real: `client.oauth.getToken`, `getChallenge`, `getED25519KeyPair`; Go `OAuthGetAccessToken`).
+- Invents SDK methods (real: `client.oauth.getToken`, `getChallenge`, `getED25519KeyPair`; Go `OAuthGetAccessToken`, v4 `OAuthNewCodeVerifier`, `OAuthExchangeCode`, `UserMeForOAuth`).

@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-10-11T09:44:43.805Z",
+  "generatedAt": "2026-12-29T12:29:02.738Z",
   "go": {
-    "version": "v3.25.7",
+    "version": "v4.1.1",
     "surface": {
       "address.go": [
         "Address",
@@ -26,7 +26,6 @@
       "asset.go": [
         "Asset",
         "AssetBalance",
-        "AssetBalanceWithSafeUser",
         "AssetFee",
         "AssetTicker",
         "FetchAssets",
@@ -46,7 +45,6 @@
       "auth.go": [
         "OAuthGetAccessToken",
         "ParseEd25519PrivateKey",
-        "SignAuthenticationToken",
         "SignAuthenticationTokenWithRequestID",
         "SignAuthenticationTokenWithoutBody",
         "SignOauthAccessToken"
@@ -69,6 +67,8 @@
         "TransferSafeView",
         "TransferView"
       ],
+      "blaze_dial.go": [],
+      "blaze_dial_js.go": [],
       "botauth.go": [
         "BotAuthCache",
         "BotAuthClient",
@@ -117,7 +117,6 @@
       "conversation.go": [
         "Conversation",
         "ConversationShow",
-        "ConversationShowByToken",
         "CreateContactConversation",
         "CreateGroupConversation",
         "JoinConversation",
@@ -223,6 +222,12 @@
         "ReadAssetTicker",
         "ReadAssetTickerWithOffset"
       ],
+      "oauth.go": [
+        "OAuthExchangeCode",
+        "OAuthNewCodeVerifier",
+        "OAuthUser",
+        "RequestWithOAuthUser"
+      ],
       "object.go": [
         "CreateObjectStorageTransaction",
         "EstimateStorageCost",
@@ -232,9 +237,7 @@
         "GetOutput",
         "KernelDepositView",
         "ListOutputs",
-        "ListOutputsByToken",
         "ListUnspentOutputs",
-        "ListUnspentOutputsByToken",
         "Output"
       ],
       "pin.go": [
@@ -243,8 +246,8 @@
         "VerifyPINTip"
       ],
       "request.go": [
-        "Request",
         "RequestWithId",
+        "RequestWithUser",
         "SetBaseUri",
         "SetBlazeUri",
         "SetDebug",
@@ -293,23 +296,17 @@
         "SafeNotifySnapshot",
         "SafeSnapshot",
         "SafeSnapshotById",
-        "SafeSnapshotByToken",
         "SafeSnapshots",
-        "SafeSnapshotsByToken",
         "SafeWithdrawalView"
       ],
       "snapshot_legacy.go": [
         "LegacySnapshot",
         "LegacySnapshotShort",
         "NetworkSnapshot",
-        "NetworkSnapshotByToken",
         "NetworkSnapshots",
-        "NetworkSnapshotsByToken",
         "SnapshotById",
-        "SnapshotByToken",
         "SnapshotByTraceId",
-        "Snapshots",
-        "SnapshotsByToken"
+        "Snapshots"
       ],
       "tip.go": [
         "GetTipNodeByPath",
@@ -331,7 +328,6 @@
       "transaction.go": [
         "BuildRawTransaction",
         "GetTransactionById",
-        "GetTransactionByIdWithSafeUser",
         "KernelTransactionRequestCreateRequest",
         "RequestGhostRecipientsWithTraceId",
         "SendRawTransaction",
@@ -382,7 +378,7 @@
         "UpdateTipPin",
         "UpdateUserMe",
         "User",
-        "UserMe",
+        "UserMeForOAuth",
         "UserMeView",
         "UserMeWithRequestID"
       ],
@@ -405,7 +401,7 @@
     }
   },
   "node": {
-    "version": "7.6.0",
+    "version": "7.7.2",
     "surface": [
       "AddressClient",
       "AppClient",
@@ -553,34 +549,34 @@
     ]
   },
   "ruby": {
-    "version": "3.0.2"
+    "version": "4.0.0"
   },
   "docs": {
     "version": "2026-08-02T11:46:56Z",
     "metric": "latest default-branch commit touching developers-docs/docs (48398f1)"
   },
   "computer": {
-    "version": "v0.9.1-a37afa3",
+    "version": "v0.10.2-8ae575d",
     "members": 7,
     "threshold": 5,
     "operation_price": "0.001"
   },
   "repos": {
     "ios-app": {
-      "sha": "8f85efbf9bee896bf4369bf40e9467a9346dda05",
-      "date": "2026-10-16T13:16:01Z"
+      "sha": "49e63e01d79f9947043d57fb652fef1cddc228bb",
+      "date": "2026-12-28T11:16:51Z"
     },
     "android-app": {
-      "sha": "06af6307a7faa26d84c082168a3665f22864ae4f",
-      "date": "2026-10-16T07:21:39Z"
+      "sha": "911ff16ca6917498c7d39d4eebf4459e75b6b8c1",
+      "date": "2026-12-29T11:42:11Z"
     },
     "flutter-app": {
-      "sha": "904dcb79aac2aa921e8a530c70babe4d9547ee74",
-      "date": "2026-10-16T07:40:42Z"
+      "sha": "651b016adbac014990e5fc913cff1a8179a08448",
+      "date": "2026-12-28T11:30:59Z"
     },
     "mixin_bot_sdk_dart": {
-      "sha": "96a91a028be3164ee38576a9cab5abd4bb997c62",
-      "date": "2026-10-16T05:21:52Z"
+      "sha": "29d8b21d70815a888eff9a1b034dad570b1db8f6",
+      "date": "2026-12-15T10:16:16Z"
     }
   }
 }

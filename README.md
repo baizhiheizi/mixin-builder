@@ -35,7 +35,7 @@ Prompts like these work as-is:
 | "My store sells courses for USDT — accept payments and credit orders." | Follows `references/payments.md` + `reconciliation.md`: pins the `asset_id` (one symbol ≠ one asset), issues a pay link with a stable `trace_id` per order, credits exactly once per `snapshot_id` (from `assets/scaffold-payment-watcher`), dry-run first; handles under/over-pay and refunds. |
 | "Send 0.01 BTC to `bc1q…`" | Decimal-string amount, stable `trace_id`, free raw-transaction verification via `/safe/transaction/requests`, signs **only after you confirm** asset/amount/destination/trace, then polls to `spent` and shows you the snapshot as proof. |
 | "I know Solidity — how does Mixin differ?" | `references/concepts.md`: kernel / sequencer / Safe / Blaze mapped to EVM notions, UTXO vs accounts, why there's no gas. |
-| "My bot's Blaze connection gets `10006 Update required`." | `references/gotchas.md` #19: the gateway requires a `User-Agent: name/version`; the Node SDK's `BlazeKeystoreClient` (7.6.0) doesn't send one — use the scaffold's `blaze-client.mjs`. |
+| "My bot's Blaze connection gets `10006 Update required`." | `references/gotchas.md` #19: the gateway requires a `User-Agent: name/version`; Node SDK ≤ `7.6.0`'s `BlazeKeystoreClient` sent none (fixed in `7.7.2`, though the scaffold's `blaze-client.mjs` is still preferred for backoff, clean stop, and `X-Request-Id`). |
 | "What does error `30102` mean?" | `references/common-errors.md`: code → likely cause → fix. |
 
 Requests that move money require confirmation (`SKILL.md` rail #7): the agent shows asset (`asset_id`, not just the symbol), amount, destination, and trace, and waits for your explicit yes before signing.
@@ -54,7 +54,7 @@ For repeated workflows, the skill ships five slash-command prompts in [`commands
 
 ## Run the tools directly
 
-The scaffolds and scripts are plain, dependency-light files — readable as examples, runnable without an agent. Requirements: Node ≥ 20 for `scripts/` (zero npm deps) · Node ≥ 22 for the watcher (`node:sqlite`) · Go ≥ 1.27 · Ruby ≥ 4.0.
+The scaffolds and scripts are plain, dependency-light files — readable as examples, runnable without an agent. Requirements: Node ≥ 20 for `scripts/` (zero npm deps) · Node ≥ 22 for the watcher (`node:sqlite`; `@mixin.dev/mixin-node-sdk` 7.7.2 declares `node >=24.15.0`) · Go ≥ 1.27 · Ruby ≥ 4.0.
 
 ```bash
 git clone https://github.com/baizhiheizi/mixin-builder.git && cd mixin-builder
@@ -115,13 +115,13 @@ Sending requires the bot to be Sequencer-registered; if `probe.mjs me` reports `
 | MTG trusted groups | [`references/mtg.md`](skills/mixin-builder/references/mtg.md) | observer/signer/worker, determinism rules, thresholds, FROST |
 | Bot-as-app | [`references/webview.md`](skills/mixin-builder/references/webview.md) | card → webview handoff, JS bridge (iOS/Android/desktop differences), design conventions |
 | Links & encodings | [`references/schemas.md`](skills/mixin-builder/references/schemas.md) | `mixin://` families verified against all three Messenger clients, pay URIs, MIX/MIN addresses, codes |
-| Failure lookup | [`references/gotchas.md`](skills/mixin-builder/references/gotchas.md), [`references/common-errors.md`](skills/mixin-builder/references/common-errors.md) | 21 failure cases; every error code → cause → fix |
+| Failure lookup | [`references/gotchas.md`](skills/mixin-builder/references/gotchas.md), [`references/common-errors.md`](skills/mixin-builder/references/common-errors.md) | 25 failure cases; every error code → cause → fix |
 | SDK navigation | [`references/sdk-map.md`](skills/mixin-builder/references/sdk-map.md) | canonical source file per topic per language |
 | Verification record | [`references/compatibility.md`](skills/mixin-builder/references/compatibility.md) | verified-against matrix + re-verify instructions |
 
 ## How content stays accurate
 
-- No SDK symbol appears in the content unless it was read from the pinned SDK source (Go `bot-api-go-client/v3` v3.25.7 · Node `@mixin.dev/mixin-node-sdk` 7.6.0 · Ruby `mixin_bot` 3.0.2 · `safe` v0.28.2 · `multi-party-sig` v0.7.0 · docs repo HEAD · kernel `MixinNetwork/mixin`). Claims that cannot be verified are marked `[UNVERIFIED]` inline.
+- No SDK symbol appears in the content unless it was read from the pinned SDK source (Go `bot-api-go-client/v4` v4.1.1 · Node `@mixin.dev/mixin-node-sdk` 7.7.2 · Ruby `mixin_bot` 4.0.0 · `safe` v0.32.0 · `multi-party-sig` v0.7.0 · docs repo HEAD · kernel `MixinNetwork/mixin` v0.19.13). Claims that cannot be verified are marked `[UNVERIFIED]` inline.
 - `references/sdk-map.md` maps each topic to the exact source file per language; agents are instructed to read the *installed* SDK before emitting code, with the documented REST call as fallback.
 - `scripts/check-currency.mjs` checks latest SDK versions, diffs exported-symbol surfaces against `scripts/baseline.json`, syntax-checks every scaffold, and tracks the four first-party Mixin repos (ios-app, android-app, flutter-app, mixin_bot_sdk_dart) via the GitHub compare API — drift is reported only when commits touch the watched files the skill cites. Nonzero exit = drift; `--update` re-baselines after review.
 - A scheduled GitHub workflow runs these checks weekly, refreshes the verified-against dates, and opens a PR when drift is found.

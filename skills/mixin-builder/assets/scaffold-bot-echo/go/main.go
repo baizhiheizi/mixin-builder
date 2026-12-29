@@ -26,7 +26,7 @@ import (
 	"syscall"
 	"time"
 
-	bot "github.com/MixinNetwork/bot-api-go-client/v3"
+	bot "github.com/MixinNetwork/bot-api-go-client/v4"
 )
 
 const usage = `usage: echo-bot [--keystore path]   (or set $KEYSTORE)
@@ -146,6 +146,7 @@ func main() {
 		SessionId:         ks.SessionID,
 		SessionPrivateKey: ks.SessionPrivateKey,
 	}
+	bot.SetUserAgent("mixin-echo-bot/1.0")
 	blaze := bot.NewBlazeClientWithSafeUser(su)
 	listener := &echoListener{su: su}
 

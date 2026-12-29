@@ -35,7 +35,7 @@ cp -r skills/mixin-builder ~/.agents/skills/   # 也可以是 .claude/skills/、
 | “我的商店用 USDT 卖课程 —— 收款并给订单入账。” | 按 `references/payments.md` + `reconciliation.md` 执行：锁定 `asset_id`（同一符号 ≠ 同一资产）、每个订单用稳定的 `trace_id` 签发支付链接、按 `snapshot_id` 只入账一次（基于 `assets/scaffold-payment-watcher`）、先 dry-run；处理少付/多付和退款。 |
 | “给 `bc1q…` 转 0.01 BTC” | 金额用十进制字符串、`trace_id` 保持稳定、先通过 `/safe/transaction/requests` 免费验证原始交易，**经你确认**资产/金额/收款方/trace 后才签名，随后轮询到 `spent` 并把快照作为凭证展示给你。 |
 | “我懂 Solidity —— Mixin 和它有什么不同？” | `references/concepts.md`：把 kernel / sequencer / Safe / Blaze 映射到 EVM 概念，UTXO 对比账户模型，为什么没有 gas。 |
-| “我的机器人 Blaze 连接报 `10006 Update required`。” | `references/gotchas.md` #19：网关要求 `User-Agent: name/version`；Node SDK 的 `BlazeKeystoreClient`（7.6.0）不发这个头 —— 用脚手架的 `blaze-client.mjs`。 |
+| “我的机器人 Blaze 连接报 `10006 Update required`。” | `references/gotchas.md` #19：网关要求 `User-Agent: name/version`；Node SDK ≤ `7.6.0` 的 `BlazeKeystoreClient` 不发这个头（已在 `7.7.2` 修复，但生产仍推荐脚手架的 `blaze-client.mjs` 以获得退避重连、干净停止和 `X-Request-Id`）。 |
 | “错误码 `30102` 是什么意思？” | `references/common-errors.md`：错误码 → 最可能的原因 → 修复。 |
 
 任何涉及资金移动的请求都需要确认（`SKILL.md` 护栏 #7）：Agent 会展示资产（`asset_id`，而不只是符号）、金额、收款方和 trace，得到你的明确同意后才签名。
@@ -54,7 +54,7 @@ cp -r skills/mixin-builder ~/.agents/skills/   # 也可以是 .claude/skills/、
 
 ## 直接运行工具
 
-脚手架和脚本都是朴素、少依赖的文件 —— 可以当示例读，也可以脱离 Agent 直接跑。环境要求：`scripts/` 需 Node ≥ 20（零 npm 依赖）· 监听器需 Node ≥ 22（`node:sqlite`）· Go ≥ 1.27 · Ruby ≥ 4.0。
+脚手架和脚本都是朴素、少依赖的文件 —— 可以当示例读，也可以脱离 Agent 直接跑。环境要求：`scripts/` 需 Node ≥ 20（零 npm 依赖）· 监听器需 Node ≥ 22（`node:sqlite`；`@mixin.dev/mixin-node-sdk` 7.7.2 声明 `node >=24.15.0`）· Go ≥ 1.27 · Ruby ≥ 4.0。
 
 ```bash
 git clone https://github.com/baizhiheizi/mixin-builder.git && cd mixin-builder
@@ -115,13 +115,13 @@ node $SKILL/scripts/probe.mjs snapshot <id> --keystore ks.json
 | MTG 可信组 | [`references/mtg.md`](skills/mixin-builder/references/mtg.md) | observer/signer/worker、确定性规则、阈值、FROST |
 | 机器人即应用 | [`references/webview.md`](skills/mixin-builder/references/webview.md) | 卡片 → webview 交接、JS 桥（iOS/Android/桌面端差异）、设计惯例 |
 | 链接与编码 | [`references/schemas.md`](skills/mixin-builder/references/schemas.md) | `mixin://` 各系列（已对照三个 Messenger 客户端逐一验证）、支付 URI、MIX/MIN 地址、codes |
-| 故障速查 | [`references/gotchas.md`](skills/mixin-builder/references/gotchas.md)、[`references/common-errors.md`](skills/mixin-builder/references/common-errors.md) | 21 个失败案例；每个错误码 → 原因 → 修复 |
+| 故障速查 | [`references/gotchas.md`](skills/mixin-builder/references/gotchas.md)、[`references/common-errors.md`](skills/mixin-builder/references/common-errors.md) | 25 个失败案例；每个错误码 → 原因 → 修复 |
 | SDK 导航 | [`references/sdk-map.md`](skills/mixin-builder/references/sdk-map.md) | 每个主题、每种语言对应的权威源码文件 |
 | 验证记录 | [`references/compatibility.md`](skills/mixin-builder/references/compatibility.md) | 已验证版本矩阵 + 重新验证步骤 |
 
 ## 内容如何保持准确
 
-- 内容中出现的任何 SDK 符号都读自锁定版本的源码（Go `bot-api-go-client/v3` v3.25.7 · Node `@mixin.dev/mixin-node-sdk` 7.6.0 · Ruby `mixin_bot` 3.0.2 · `safe` v0.28.2 · `multi-party-sig` v0.7.0 · 文档仓库 HEAD · kernel `MixinNetwork/mixin`）。无法验证的内容内联标注 `[UNVERIFIED]`。
+- 内容中出现的任何 SDK 符号都读自锁定版本的源码（Go `bot-api-go-client/v4` v4.1.1 · Node `@mixin.dev/mixin-node-sdk` 7.7.2 · Ruby `mixin_bot` 4.0.0 · `safe` v0.32.0 · `multi-party-sig` v0.7.0 · 文档仓库 HEAD · kernel `MixinNetwork/mixin` v0.19.13）。无法验证的内容内联标注 `[UNVERIFIED]`。
 - `references/sdk-map.md` 为每个主题指明各语言对应的确切源码文件；Agent 被要求在产出代码前先读*已安装的* SDK，必要时回退到文档化的 REST 调用。
 - `scripts/check-currency.mjs` 检查最新 SDK 版本、对照 `scripts/baseline.json` 比对导出符号面、对每个脚手架做语法检查，并通过 GitHub compare API 跟踪四个 Mixin 一方仓库（ios-app、android-app、flutter-app、mixin_bot_sdk_dart）—— 只有当提交触碰到技能引用的受监视文件时才报告漂移。退出码非零即漂移；人工复核后用 `--update` 重建基线。
 - 一个定时 GitHub workflow 每周运行这些检查，刷新验证日期，发现漂移即提交 PR。
