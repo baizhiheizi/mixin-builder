@@ -65,7 +65,7 @@ Each rail exists because skipping it loses money or floods the network. Expanded
 | Ledger reconciliation, credit-once, cursors, monitoring | `reconciliation.md` | `assets/scaffold-payment-watcher/` |
 | Solana through Mixin (Computer/MVM): register user, system calls, fees, nonces | `computer.md` | — |
 | Build your own trusted group (Go): observer/signer/worker, determinism, FROST | `mtg.md` | — |
-| Bot-as-app: cards → webview, JS bridge, immersive layout, safe areas, theme | `webview.md`, `messaging.md` §2, `gotchas.md` #22–#23 | — |
+| Bot-as-app: cards → webview, JS bridge, immersive layout, safe areas, theme, WebView engine limits | `webview.md`, `messaging.md` §2, `gotchas.md` #22–#23, #26 | — |
 | Deep links, pay URIs, MIX/MIN addresses, codes | `schemas.md` | — |
 | An error code / failure symptom | `common-errors.md`, `gotchas.md` | — |
 | Which SDK call / file for topic X in language Y | `sdk-map.md` | — |

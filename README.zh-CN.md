@@ -115,7 +115,7 @@ node $SKILL/scripts/probe.mjs snapshot <id> --keystore ks.json
 | MTG 可信组 | [`references/mtg.md`](skills/mixin-builder/references/mtg.md) | observer/signer/worker、确定性规则、阈值、FROST |
 | 机器人即应用 | [`references/webview.md`](skills/mixin-builder/references/webview.md) | 卡片 → webview 交接、JS 桥（iOS/Android/桌面端差异）、设计惯例 |
 | 链接与编码 | [`references/schemas.md`](skills/mixin-builder/references/schemas.md) | `mixin://` 各系列（已对照三个 Messenger 客户端逐一验证）、支付 URI、MIX/MIN 地址、codes |
-| 故障速查 | [`references/gotchas.md`](skills/mixin-builder/references/gotchas.md)、[`references/common-errors.md`](skills/mixin-builder/references/common-errors.md) | 25 个失败案例；每个错误码 → 原因 → 修复 |
+| 故障速查 | [`references/gotchas.md`](skills/mixin-builder/references/gotchas.md)、[`references/common-errors.md`](skills/mixin-builder/references/common-errors.md) | 26 个失败案例；每个错误码 → 原因 → 修复 |
 | SDK 导航 | [`references/sdk-map.md`](skills/mixin-builder/references/sdk-map.md) | 每个主题、每种语言对应的权威源码文件 |
 | 验证记录 | [`references/compatibility.md`](skills/mixin-builder/references/compatibility.md) | 已验证版本矩阵 + 重新验证步骤 |
 
@@ -144,7 +144,7 @@ skills/mixin-builder/
 │   ├── scaffold-bot-echo/        # echo 机器人：go/ node/ ruby/
 │   ├── scaffold-oauth-web/       # 后端 secret 的 OAuth 登录，零依赖
 │   └── scaffold-payment-watcher/ # Blaze + 快照对账，只入账一次
-└── evals/              # 7 个发布门禁提示词 + 各领域预期行为
+└── evals/              # 8 个发布门禁提示词 + 各领域预期行为
 ```
 
 ## 不覆盖的内容
