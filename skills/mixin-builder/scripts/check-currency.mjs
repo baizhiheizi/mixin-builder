@@ -50,7 +50,10 @@ const REPOS = [
       "Mixin/UserInterface/Controllers/Wallet/Trade/TradeURL.swift",
       "Mixin/UserInterface/Windows/UrlWindow.swift",
       "Mixin/UserInterface/Controllers/Common/Web/", // WebViewMessageHandler, MixinWebViewController
+      "Mixin/UserInterface/Controllers/Common/Views/PageControlView.swift",
+      "Mixin/UserInterface/Controllers/Common/Views/PageControlView.xib",
       "Mixin/UserInterface/Controllers/Common/Model/MixinWebContext.swift",
+      "Mixin/Service/Storage/App+URLValidation.swift",
       "Mixin/Service/Message/", // ExternalSharingContext, SendMessageService+Sending
       "Mixin/Service/API/RouteAPI.swift",
       "Mixin/UserInterface/Controllers/Chat/ConversationViewController.swift",
@@ -73,6 +76,9 @@ const REPOS = [
       "app/src/main/java/one/mixin/android/ui/web/WebActivity.kt", // setSafeContainerPadding
       "app/src/main/java/one/mixin/android/util/SystemUIManager.kt", // top + bottom unconsumed insets
       "app/src/main/java/one/mixin/android/ui/web/WebFragment.kt", // JS bridge, safe-area & theme-color
+      "app/src/main/java/one/mixin/android/ui/web/JavaScriptCallback.kt",
+      "app/src/main/java/one/mixin/android/ui/web/ExternalWebIntent.kt",
+      "app/src/main/java/one/mixin/android/widget/WebControlView.kt",
       "app/src/main/res/layout/fragment_web.xml", // web_control capsule geometry
       "app/src/main/java/one/mixin/android/tip/TipSign.kt",
       "app/src/main/java/one/mixin/android/vo/App.kt", // AppCap + capabilites
@@ -91,6 +97,9 @@ const REPOS = [
       "lib/constants/constants.dart", // MixinSchemeHost, kMaxGroupParticipants
       "lib/widgets/message/item/action_card/",
       "lib/utils/web_view/", // desktop bridge
+      "macos/Runner/BotWindowComposer.swift",
+      "windows/runner/bot_window_composer.cpp",
+      "linux/bot_window_composer.cc",
       "lib/blaze/blaze_message_param.dart",
       "lib/db/extension/app.dart",
     ],

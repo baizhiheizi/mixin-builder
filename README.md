@@ -115,7 +115,7 @@ Sending requires the bot to be Sequencer-registered; if `probe.mjs me` reports `
 | MTG trusted groups | [`references/mtg.md`](skills/mixin-builder/references/mtg.md) | observer/signer/worker, determinism rules, thresholds, FROST |
 | Bot-as-app | [`references/webview.md`](skills/mixin-builder/references/webview.md) | card → webview handoff, JS bridge (iOS/Android/desktop differences), design conventions |
 | Links & encodings | [`references/schemas.md`](skills/mixin-builder/references/schemas.md) | `mixin://` families verified against all three Messenger clients, pay URIs, MIX/MIN addresses, codes |
-| Failure lookup | [`references/gotchas.md`](skills/mixin-builder/references/gotchas.md), [`references/common-errors.md`](skills/mixin-builder/references/common-errors.md) | 25 failure cases; every error code → cause → fix |
+| Failure lookup | [`references/gotchas.md`](skills/mixin-builder/references/gotchas.md), [`references/common-errors.md`](skills/mixin-builder/references/common-errors.md) | 26 failure cases; every error code → cause → fix |
 | SDK navigation | [`references/sdk-map.md`](skills/mixin-builder/references/sdk-map.md) | canonical source file per topic per language |
 | Verification record | [`references/compatibility.md`](skills/mixin-builder/references/compatibility.md) | verified-against matrix + re-verify instructions |
 
@@ -144,7 +144,7 @@ skills/mixin-builder/
 │   ├── scaffold-bot-echo/        # echo bot: go/ node/ ruby/
 │   ├── scaffold-oauth-web/       # backend-secret OAuth login, zero-dep
 │   └── scaffold-payment-watcher/ # Blaze + snapshot reconciliation, credit-once
-└── evals/              # 7 release-gate prompts + expected behaviors per domain
+└── evals/              # 8 release-gate prompts + expected behaviors per domain
 ```
 
 ## Not covered
