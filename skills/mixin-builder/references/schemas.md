@@ -16,7 +16,7 @@ Everything a human taps in Messenger: deep links, web pay URIs, MIX addresses, M
 
 ## 1. `mixin://` deep links
 
-Verified Go helpers (go: url_scheme.go v3.25.7; all build query-encoded URLs — never string-concatenate):
+Verified Go helpers (go: url_scheme.go v4.1.1; all build query-encoded URLs — never string-concatenate):
 
 | Link | Go helper | Shape |
 |---|---|---|
@@ -26,16 +26,16 @@ Verified Go helpers (go: url_scheme.go v3.25.7; all build query-encoded URLs —
 | `mixin://send?category=&data=&conversation=` | `SchemeSend(category, data, conversationID)` | share sheet; categories: `text, image, contact, app_card, live, post` (iOS also `sticker`, plus a `?text=…` raw-text shortcut and `user=` as destination); `data` = base64 (StdEncoding) of payload, itself query-escaped before encoding |
 | `mixin://apps/{appID}?action=open&k=v…` | `SchemeApps(appID, action, params)` | bot homepage with arbitrary params (invite codes etc.); with no/other `action` iOS opens the bot **profile** instead |
 | `mixin://codes/{code_id}` | `SchemeCodes(codeId)` | code info popup (also QR login → identity-and-keys.md) |
-| `mixin://conversations/{id}?user=&start=` | `SchemeConversations(conversationID, userID)` | open conversation; creates it if absent. `start=<text>` pre-fills **and auto-sends** the text on Android/Desktop (iOS ignores `start`) |
+| `mixin://conversations/{id}?user=&start=` | `SchemeConversations(conversationID, userID)` | open conversation; creates it if absent. `start=<text>` pre-fills **and auto-sends** on Android/Desktop (iOS ignores `start`). Desktop (`24280c12`) now sends using the conversation's encryption category (Signal for groups, app category for bots), and prompts for confirmation when triggered from a bot webview (`9df3b582`) |
 | `mixin://snapshots/{snapshotId}` (+ `trace=`) | `SchemeSnapshots(snapshotId, traceId)` | snapshot detail |
 
 Node/Ruby: no per-link builders in the Node SDK's helper set (only `buildMixinOneSafePaymentUri`); Ruby has `MixinBot::UrlScheme`. Use the query table above.
 
-Host-style extras iOS accepts beyond the Go helpers above (no SDK builders — construct and percent-encode yourself, §6): `mixin://address` (address book), `mixin://buy` (buy-crypto entry), `mixin://wc?uri={WalletConnectURI}` (WalletConnect pairing), `mixin://device/auth?id=&pub_key=` (desktop login; missing `id` → desktop-upgrade alert), `mixin://device-transfer?data={base64url JSON}` (device migration). Any other external `mixin://…` is not rejected — iOS shows a generic fallback sheet (`UnknownURLWindow`). `mixin-internal://identity/{number}` and `mixin-internal://phone/{phone}` fire on in-chat taps only; Info.plist registers just `mixin` for third parties.
+Host-style extras iOS accepts beyond the Go helpers above (no SDK builders — construct and percent-encode yourself, §6): `mixin://address` (address book), `mixin://buy` (buy-crypto entry), `mixin://info` (diagnostic sheet, `f1c624d2`; consumed/no-op when triggered from an embedded WebView), `mixin://wc?uri={WalletConnectURI}` (WalletConnect pairing), `mixin://device/auth?id=&pub_key=` (desktop login; missing `id` → desktop-upgrade alert), `mixin://device-transfer?data={base64url JSON}` (device migration). Any other external `mixin://…` is not rejected — iOS shows a generic fallback sheet (`UnknownURLWindow`). `mixin-internal://identity/{number}` and `mixin-internal://phone/{phone}` fire on in-chat taps only; Info.plist registers just `mixin` for third parties.
 
 ## 1b. `mixin://mixin.one/…` path-form links (iOS `SafeURL`)
 
-A second, newer family: scheme `mixin` **or** `https` with host exactly `mixin.one` — every link below doubles as a universal link (`https://mixin.one/…`, better for QR/email/browser). Dispatch order in iOS `UrlWindow.checkUrl`: `SafeURL` → host-style `MixinURL` (§1) → `mixin-internal://`. Verified from ios-app@master 2026-10-17 (v6.3.4): `SafeURL.swift` + sub-parsers (`SafePaymentURL`, `MultisigURL`, `TIPURL`, `TradeURL`, `CodeURL`, `ExternalSharingContext`). No SDK builders exist — build with a URL-components API and percent-encode (§6).
+A second, newer family: scheme `mixin` **or** `https` with host exactly `mixin.one` — every link below doubles as a universal link (`https://mixin.one/…`, better for QR/email/browser). Dispatch order in iOS `UrlWindow.checkUrl`: `SafeURL` → host-style `MixinURL` (§1) → `mixin-internal://`. Verified from `ios-app` `v7.3.0` (`49e63e01`, 2026-12-28): `SafeURL.swift` + sub-parsers (`SafePaymentURL`, `MultisigURL`, `TIPURL`, `Trade/TradeURL`, `CodeURL`, `ExternalSharingContext`). No SDK builders exist — build with a URL-components API and percent-encode (§6).
 
 | Link | Shape |
 |---|---|
@@ -43,7 +43,7 @@ A second, newer family: scheme `mixin` **or** `https` with host exactly `mixin.o
 | `mixin://mixin.one/multisigs/{request_id}?action=` | multisig sign/revoke sheet → payments.md; `action` = `sign` (default when omitted) \| `revoke` or `unlock` (both revoke); `request_id` must be a lowercased uuid; opener must be one of the request's `senders`. ⚠️ Desktop shows an "unknown link" dialog instead (no multisig UI from links) |
 | `mixin://mixin.one/scheme/{scheme_id}` **(Android, singular)** or `/schemes/{scheme_id}` **(iOS, plural)** | code popup (lowercased uuid). Android resolves the scheme server-side then re-dispatches to its `target` URL; the two spellings are **not interchangeable** — for cross-platform use the host-style `mixin://codes/{id}` |
 | `mixin://mixin.one/tip/sign?chain=&action=&raw=&request_id=` | TIP sign request; `chain` must be `solana`, `action` must be `signRawTransaction`, `raw` required, `request_id` optional uuid |
-| `mixin://mixin.one/swap` or `/trade?type=&input=&output=&referral=` | trade UI; `type` = `swap` \| `limit` \| `perps` (absent → default trading mode); perps: `market` required, then `action=open` (+ `side`, `leverage`, `margin`, `leader_position`) \| `action=add_margin` (+ `margin`) \| no action → market detail |
+| `mixin://mixin.one/swap` or `/trade?type=&input=&output=&referral=` | trade UI; `type` = `swap` \| `limit` \| `perps` (absent → default trading mode); perps: `market` required, then `action=open` (+ `side`, `leverage`, `margin`, `leader_position`, optional `order_id` UUID — iOS `a1290596` & Android `4121a61d`) \| `action=add_margin` (+ `margin`) \| no action → market detail |
 | `mixin://mixin.one/send?…` | share sheet — same params as `mixin://send` |
 | `mixin://mixin.one/referrals` (+ `/{code}`) | referral-code entry sheet |
 | `mixin://mixin.one/membership` | membership plans |
@@ -60,25 +60,25 @@ iOS quirk: `mixin://mixin.one/snapshots/{snapshotId}` parses but the handler rea
 
 **Prefer `trace` in product QRs/links** — it is the only form that works everywhere.
 
-### Platform divergence cheat-sheet (audited: ios-app v6.3.4, android-app@master 2026-10-17, flutter-app v6.3.1 desktop)
+### Platform divergence cheat-sheet (audited: ios-app v7.3.0, android-app v7.3.1, flutter-app v7.1.6+637 desktop, 2026-12-29)
 
 | Link | iOS | Android | Desktop (Flutter) |
 |---|---|---|---|
 | `/multisigs/{id}` sheet | ✅ | ✅ (same action semantics: default sign, `unlock`→revoke) | ❌ unknown-link dialog |
 | `/pay/{address}` payment | ✅ | ✅ (uuid / XIN / MIX / MIN invoice via `newSchemeParser`) | ❌ unknown-link dialog |
-| `/swap`, `/trade` | ✅ | ✅ (path-form only) | ❌ unknown-link dialog |
+| `/swap`, `/trade` | ✅ | ✅ (path-form only; perps `order_id` UUID supported) | ❌ open-on-phone QR dialog (`/swap` & `/trade` `https://mixin.one/trade` / `mixin://trade`, `fda2f0a0`) |
 | `/markets/{id}`, `/membership` | ✅ | markets ✅ (path-form only; membership ❌) | ❌ unknown-link dialog |
 | `/schemes` code popup | ✅ plural | ✅ **singular** `/scheme/` | ❌ |
 | `/tip/sign` (solana raw) | ✅ | ✅ (+ posts result `{request_id, sig}` back into the conversation as a text message) | ❌ |
 | `mixin://tip/{public\|sign}?id=&alg=&crv=&data=&notify=` | ❌ | ✅ TIPNode protocol: action `public`\|`sign`; `alg`+`crv` = `ecdsa`/`secp256k1` or `eddsa`/`ed25519`; `data` base64url (sign only); result POSTed to `notify` endpoint (default `https://api.mixin.one/tip/notify`) as `?id=&res=` | ❌ |
-| `mixin://info` | ❌ | ✅ device/debug info dialog | ❌ |
+| `mixin://info` | ✅ diagnostic sheet (`f1c624d2`; no-op from webviews) | ✅ device/debug info dialog | ❌ |
 | `mixin://codes/{id}` | ✅ | ✅ (resolves User/Conversation/PaymentCode/Multisig) | ✅ (same union) |
 
 Rule: **money/trading links work on phones only**; for QRs intended to be scanned on desktop, generate `https://mixin.one/pay/...` web pages instead of app schemes.
 
 ## 2. Web pay URIs — `https://mixin.one/pay/{address}`
 
-Node SDK `buildMixinOneSafePaymentUri(params)` (node: dist/index.js 7.6.0). Destination precedence — first match wins:
+Node SDK `buildMixinOneSafePaymentUri(params)` (node: dist/index.js 7.7.2). Destination precedence — first match wins:
 
 1. `uuid` — valid user/bot uuid
 2. `mainnetAddress` — XIN-prefixed kernel address
@@ -104,7 +104,7 @@ https://mixin.one/pay/{address}?asset={assetId}&amount={decimal}&memo={memo}
 
 ## 3. MIX address
 
-Encoding of a multisig group (or canonical user address) (go: mix.go v3.25.7):
+Encoding of a multisig group (or canonical user address) (go: mix.go v4.1.1):
 
 ```
 "MIX" + base58( payload || checksum[0:4] )
@@ -124,7 +124,7 @@ When to choose: an address string that survives outside your system (emails, inv
 
 ## 4. MIN invoice
 
-Multi-entry payment request, prefix `MIN` (go: invoice.go v3.25.7):
+Multi-entry payment request, prefix `MIN` (go: invoice.go v4.1.1):
 
 ```
 "MIN" + base64url-raw( payload || checksum[0:4] )
@@ -148,7 +148,7 @@ When to choose MIN over a pay URI: multiple assets in one payment, per-entry mem
 ## 5. Codes — QR login and resolution
 
 - OAuth QR flow renders `mixin://codes/{code_id}` from the Blaze OAuth WS (`REFRESH_OAUTH_CODE` → `data.code_id`); user scans/confirms → `data.authorization_code` → PKCE exchange. Full flow → identity-and-keys.md.
-- A code can also front other objects (conversations, multisig requests, payment requests, users): `CodeResponse` is a union (node: dist/index.d.ts 7.6.0).
+- A code can also front other objects (conversations, multisig requests, payment requests, users): `CodeResponse` is a union (node: dist/index.d.ts 7.7.2).
 - Resolution server-side: `GET /codes/{codeID}` (Node `code.fetch`, Go `ReadCode`/`ReadMultisigByCode`).
 - On iOS a code also opens via the path form `mixin://mixin.one/schemes/{scheme_id}` (≠ `mixin://codes/{id}`, both valid — see §1b).
 - Reverse — turn a `mixin://`-style target into a scheme id: `POST /schemes` `{target}` → `{type:'scheme', scheme_id, target}` (Node `code.schemes(target)`).
@@ -171,10 +171,10 @@ Domain rule: treat every deep link you *emit* as a serializer (encode) and every
 
 ## Sources
 
-- go: url_scheme.go, mix.go, invoice.go v3.25.7
-- node: dist/index.d.ts + dist/index.js 7.6.0 (`buildMixinOneSafePaymentUri`, PaymentParams, CodeClient.schemes `/schemes`, invoice helpers)
-- iOS client: MixinNetwork/ios-app master @ 2026-10-17 (v6.3.4, build 843) — `Mixin/Constants/MixinURL.swift`, `Mixin/UserInterface/Controllers/Wallet/Payment/{SafeURL,SafePaymentURL,MultisigURL,TIPURL,TradeURL,CodeURL}.swift`, `Mixin/Service/Message/ExternalSharingContext.swift`, dispatch in `Mixin/UserInterface/Windows/UrlWindow.swift`, Info.plist (registers only `mixin`)
-- Android client: MixinNetwork/android-app master @ 2026-10-17 — `UrlInterpreterActivity.kt`, `LinkBottomSheetDialogFragment.kt` (multisig/tip/scheme/snapshot parsing), `Constants.kt` Scheme object, `extension/UrlExtension.kt`
-- Desktop client: MixinNetwork/flutter-app main @ 2026-10-16 (v6.3.1) — `utils/uri_utils.dart` (router + Uri extensions), `constants.dart` MixinSchemeHost
+- go: `url_scheme.go`, `mix.go`, `invoice.go` v4.1.1 (2026-12-29)
+- node: `dist/index.d.ts` + `dist/index.js` 7.7.2 (`buildMixinOneSafePaymentUri`, PaymentParams, `CodeClient.schemes` `/schemes`, invoice helpers)
+- iOS client: `MixinNetwork/ios-app` master @ 2026-12-28 (`49e63e01`, v7.3.0, build 1) — `Mixin/Constants/MixinURL.swift` (`f1c624d2`), `Wallet/Payment/{SafeURL,SafePaymentURL,MultisigURL,TIPURL,CodeURL}.swift`, `Wallet/Trade/TradeURL.swift` (`a1290596`), `UrlWindow.swift`, `Info.plist`
+- Android client: `MixinNetwork/android-app` master @ 2026-12-29 (`911ff16c`, v7.3.1) — `UrlInterpreterActivity.kt`, `LinkBottomSheetDialogFragment.kt`, `Constants.kt`, `extension/UrlExtension.kt` (`4121a61d`)
+- Desktop client: `MixinNetwork/flutter-app` main @ 2026-12-28 (`651b016a`, v7.1.6+637) — `utils/uri_utils.dart` (`fda2f0a0`, `24280c12`), `constants.dart` `MixinSchemeHost`
 - docs: schema deep-link sections referenced by Go doc comments (developers.mixin.one/docs/schema)
-- SDK parts verified 2026-10-11; deep-link surface verified against iOS/Android/Desktop clients 2026-10-17 (→ compatibility.md)
+- SDKs & clients verified 2026-12-29 (→ compatibility.md)

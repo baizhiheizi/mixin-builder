@@ -24,7 +24,7 @@ Open `http://127.0.0.1:3000/`:
    → { "data": { "access_token": "...", "scope": "PROFILE:READ", ... } }
    ```
 
-4. Server reads the profile: `GET https://api.mixin.one/me` with `Authorization: Bearer <access_token>` → renders `user_id`, `full_name`, `identity_number`, `avatar_url` (docs: `api/oauth/oauth.md`; Node SDK equivalent: `client.oauth.getToken` / `client.user.profile`, `@mixin.dev/mixin-node-sdk` 7.6.0).
+4. Server reads the profile: `GET https://api.mixin.one/me` with `Authorization: Bearer <access_token>` → renders `user_id`, `full_name`, `identity_number`, `avatar_url` (docs: `api/oauth/oauth.md`; Node SDK equivalent: `client.oauth.getToken` / `client.user.profile`, `@mixin.dev/mixin-node-sdk` 7.7.2).
 
 ## Scope
 
@@ -32,7 +32,7 @@ Open `http://127.0.0.1:3000/`:
 
 ## PKCE alternative (mobile/SPA or no-secret backends)
 
-Mixin supports a secretless **ed25519 PKCE** exchange: generate `{verifier, challenge}` and a key pair (`getChallenge()`, `getED25519KeyPair()` in the Node SDK 7.6.0), pass `code_challenge` in the authorize step (QR flow uses `wss://blaze.mixin.one` subprotocol `Mixin-OAuth-1`, action `REFRESH_OAUTH_CODE`), then exchange with `{client_id, code, ed25519: <publicKey>, code_verifier: <verifier>}` and build an `OAuthKeystore` from the seed. Full details: → `references/identity-and-keys.md`.
+Mixin supports a secretless **ed25519 PKCE** exchange: generate `{verifier, challenge}` and a key pair (`getChallenge()`, `getED25519KeyPair()` in the Node SDK 7.7.2), pass `code_challenge` in the authorize step (QR flow uses `wss://blaze.mixin.one` subprotocol `Mixin-OAuth-1`, action `REFRESH_OAUTH_CODE`), then exchange with `{client_id, code, ed25519: <publicKey>, code_verifier: <verifier>}` and build an `OAuthKeystore` from the seed. Full details: → `references/identity-and-keys.md`.
 
 ## Verify it worked
 
@@ -43,10 +43,10 @@ Mixin supports a secretless **ed25519 PKCE** exchange: generate `{verifier, chal
 ## Notes
 
 - States are in-memory: fine for a scaffold; use redis/DB for multi-instance deployments.
-- Access tokens from this endpoint are user-scoped OAuth tokens — not your bot's JWT (`signAuthenticationToken`). Use `client.oauth.authorize/authorizations/revokeAuthorize` (Node 7.6.0) to manage grants.
+- Access tokens from this endpoint are user-scoped OAuth tokens — not your bot's JWT (`signAuthenticationToken`). Use `client.oauth.authorize/authorizations/revokeAuthorize` (Node 7.7.2) to manage grants.
 
 ## Sources
 
-- docs: `api/oauth/oauth.md`, `api/oauth/scope.md` (developers.mixin.one HEAD 2026-10-05)
-- node: `@mixin.dev/mixin-node-sdk` 7.6.0 `dist/index.d.ts` (`oauth` namespace)
-- verified 2026-10-11 against mixin-builder ground truth
+- docs: `api/oauth/oauth.md`, `api/oauth/scope.md` (developers.mixin.one docs last changed 2026-08-02)
+- node: `@mixin.dev/mixin-node-sdk` 7.7.2 `dist/index.d.ts` (`oauth` namespace)
+- verified 2026-12-29 against mixin-builder ground truth

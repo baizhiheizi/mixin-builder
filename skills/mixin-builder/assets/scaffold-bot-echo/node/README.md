@@ -1,4 +1,4 @@
-# Node echo bot (@mixin.dev/mixin-node-sdk 7.6.0)
+# Node echo bot (@mixin.dev/mixin-node-sdk 7.7.2)
 
 Minimal Blaze echo bot: replies `echo: <text>` to every inbound `PLAIN_TEXT`.
 
@@ -19,7 +19,7 @@ Behavior:
 
 ## What it demonstrates
 
-- **Blaze connection** (`blaze-client.mjs`): the SDK's `BlazeKeystoreClient` (7.6.0) opens the socket without a `User-Agent`. The gateway rejects that handshake with `10006 Update required` and the SDK waits forever, silently. `blaze-client.mjs` is a ~90-line replacement that sends `User-Agent: mixin-echo-bot/1.0` and reuses the SDK's `signAccessToken`, `decodeMessage` and `sendRaw`. Drop it once the SDK sends a User-Agent.
+- **Blaze connection** (`blaze-client.mjs`): SDK `7.7.2` fixed `7.6.0`'s missing `User-Agent` (`10006`) bug and removed `options.parse` / `msg.data` (`data_base64` only). `blaze-client.mjs` stays useful because `7.7.2`'s `BlazeKeystoreClient` reconnects immediately with zero backoff, `stopLoop()` still triggers reconnect, and the WS handshake omits `X-Request-Id` matching JWT `jti`. It reuses the SDK's `signAccessToken`, `decodeMessage` and `sendRaw`.
 - **Ack semantics**: `ACKNOWLEDGE_MESSAGE_RECEIPT` is sent only after `onMessage` resolves. A handler that throws leaves the message un-acked, so the gateway redelivers it. Never ack before processing, and never skip acking processed messages: un-acked frames are re-sent 10–30× (→ `references/blaze.md`).
 - **Idempotent echo**: the reply `message_id` is `sha256("echo:" + inbound_id)` formatted as a UUID, so a crash between reply and ack cannot produce duplicate replies on redelivery — the network dedupes by `message_id`.
 - **Reconnect**: on close, reconnect with backoff 1s → 60s cap (×2, 0.5–1.5× jitter), reset after a successful open. A dead socket (no ping for 30s) is terminated and reconnected.

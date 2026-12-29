@@ -8,7 +8,7 @@ Blaze is the single ingress for a bot: chat messages, system events, transfer no
 |---|---|
 | URL | `wss://blaze.mixin.one/` (Go default host constant; overridable via `SetBlazeUri`) |
 | Subprotocol | `Mixin-Blaze-1` |
-| Auth | `Authorization: Bearer <JWT>` — EdDSA token for `GET /` with empty body (`SignAuthenticationToken("GET", "/", "", user)`), one per dial |
+| Auth | `Authorization: Bearer <JWT>` — EdDSA token for `GET /` with empty body (5-min max `exp`, `jti == X-Request-Id`; Go `SignAuthenticationTokenWithRequestID`), plus `User-Agent: name/version` (`10006` otherwise) |
 | Frames | WebSocket **binary** messages only; payload is **gzip** (Go writes at level 3; reads with `gzip.NewReader`) |
 | Keepalive | Go: ping every 9s (`pingPeriod`), read deadline 10s (`pongWait`), write deadline 10s |
 
@@ -31,7 +31,9 @@ Actions:
 
 REST fallbacks the official client uses alongside Blaze (ios-app@master MessageAPI.swift): `POST /acknowledgements` (batch `[{"message_id","status"}]` — Go `PostAcknowledgements`), `POST /messages/acknowledge`, and **`GET /messages/status/:offset`** — a pull-based catch-up that returns messages past a cursor, the client's recovery path when Blaze delivery is in doubt. Useful as a bot-side reconciliation loop keyed on the same offset discipline as snapshot polling (→ reconciliation.md).
 
-MessageView fields (Go): `conversation_id, user_id, message_id, category, data_base64, representative_id, quote_message_id, status, source, created_at, updated_at` (go: blaze.go `MessageView`). `data_base64` is base64 of the category payload (UTF-8 text for PLAIN_TEXT, JSON for APP_CARD, …).
+MessageView fields (Go): `conversation_id, user_id, message_id, category, data_base64, representative_id, quote_message_id, status, source, created_at, updated_at` (go: blaze.go `MessageView`).
+
+**Wire change (Dec 2026): `data_base64` only.** The server now sends message payloads **exclusively** as unpadded base64url in `data_base64` (no `data` field). iOS (`f9aad58e`), Android (`91049881`, `ce7e9cc5`), Desktop (`b64be960`), Node SDK `7.7.2` (`df7d9010`), and Dart SDK `3.0.0` (`b8c837ff`) all migrated to `data_base64` only. Decode `data_base64` accepting both unpadded base64url and padded standard base64 (→ `gotchas.md` #25).
 
 ## What arrives
 
@@ -63,19 +65,19 @@ There is no third option. If your handler is idempotent, always choose ack-after
 
 SDK surfaces:
 
-- **Go** (`BlazeListener`): `SyncAck() bool` decides per-listener. `Loop` runs the read loop synchronously: on each inbound message it calls `OnMessage(...)`; if `SyncAck()` returns true it then sends `ACKNOWLEDGE_MESSAGE_RECEIPT {message_id, status:"READ"}` and **waits for the server's confirmation** before reading the next frame. Messages whose `source` is `ACKNOWLEDGE_MESSAGE_RECEIPT` go to `OnAckReceipt` instead. If `OnMessage` or the ack write fails, `Loop` returns — the caller re-loops, and everything un-acked is redelivered. `SyncAck()==false` means *you* must ack (e.g. via `PostAcknowledgements` after durable processing) or the gateway will retransmit forever. (go: blaze.go `Loop`, `writeMessageAndWait`)
-- **Node** (`@mixin.dev/mixin-node-sdk/blaze`): ⚠ **7.6.0 can't connect.** It sends no `User-Agent`, so the gateway answers the handshake with HTTP 202 `10006 Update required` and the client stays in CONNECTING forever, silently (live-checked 2026-10-13; → gotchas.md #19). Use `assets/scaffold-bot-echo/node/blaze-client.mjs` (`startBlaze(keystore, {onMessage, onOpen, onError, userAgent})`), which keeps the same protocol and acks after the handler resolves. For reference, the SDK API: `BlazeKeystoreClient(keystore, {parse, syncAck})`, a **factory function, not a class**: `new BlazeKeystoreClient(...)` throws `is not a constructor`. The client acks internally; `syncAck: true` = ack after handler resolves, `false` = ack on receipt (you take responsibility for durability). `parse: true` decodes `data_base64` into `message.data` (PLAIN_TEXT → string, SYSTEM_SAFE_SNAPSHOT → `TransferData`, APP_CARD → object); without it you get raw `data_base64` only. `loop(handler)` returns `void` (not a promise, so there is nothing to `await`/`.catch`) and auto-reconnects internally; `stopLoop()` to end. Handler: `{onMessage, onAckReceipt?, onTransfer?, onConversation?}`. (node: dist/blaze/index.d.ts)
-- **Ruby** (`mixin_bot`): `start_blaze_connect` (Faye::WebSocket + EventMachine) or `blaze_async` (async-websocket; caller owns pings). Puma plugin: `plugin :mixin_blaze` with `blaze_handler` + **`blaze_ack_policy :on_receipt | :after_handler`** — exactly the trade-off above: `:on_receipt` is at-most-once (a crash between ack and handler silently loses the message), `:after_handler` is at-least-once (handlers must be idempotent). (ruby: mixin_bot 3.0.2 README)
+- **Go** (`bot-api-go-client/v4` `v4.1.1`, `blaze.go` + `blaze_dial.go`): uses `github.com/coder/websocket` (replaces `gorilla/websocket`). `SetDialOptions(&websocket.DialOptions{...})` replaces `SetupDailer`; call `bot.SetUserAgent("my-app/1.0")` before connecting (v4 sends it on Blaze too and warns once if empty/default); Blaze declines HTTP redirects because the JWT signs `/`. `BlazeListener.SyncAck() bool` decides per-listener: `Loop` calls `OnMessage(...)`, and if `SyncAck()` is true sends `ACKNOWLEDGE_MESSAGE_RECEIPT {message_id, status:"READ"}` and **waits for server confirmation** before reading the next frame. `source == "ACKNOWLEDGE_MESSAGE_RECEIPT"` routes to `OnAckReceipt`. On error, `Loop` returns and the caller re-loops. `SyncAck()==false` means *you* must ack (e.g. `PostAcknowledgements`).
+- **Node** (`@mixin.dev/mixin-node-sdk/blaze` `7.7.2`): `7.6.0` couldn't connect (missing `User-Agent` → HTTP 202 `10006`; → `gotchas.md` #19). **`7.7.2` fixed the missing `User-Agent`** (`BlazeOptions.userAgent`, default `mixin-node-sdk/7.7.2`) and **removed `BlazeOptions.parse`, `MessageView.data`, and `TransferData`** — `decodeMessage(data)` returns `data_base64` only. Remaining `7.7.2` `BlazeKeystoreClient(keystore, {userAgent?, syncAck?})` caveats: `onclose` reconnects immediately with zero backoff, `stopLoop()` does not suppress the `onclose` reconnect (hardened post-`7.7.2` on `main`), and the WS handshake omits `X-Request-Id`. Prefer `assets/scaffold-bot-echo/node/blaze-client.mjs` in production (adds jittered backoff, clean `stop()`, `X-Request-Id == jti`, and ack-after-handler). `BlazeKeystoreClient` is a **factory function, not a class**: `new BlazeKeystoreClient(...)` throws `is not a constructor`. `loop(handler)` returns `void`; handler: `{onMessage, onAckReceipt?, onTransfer?, onConversation?}`. (node: `dist/blaze/index.d.ts`, `src/blaze/{client,utils}.ts` 7.7.2)
+- **Ruby** (`mixin_bot` `4.0.0`): `start_blaze_connect` (Faye::WebSocket + EventMachine) or `blaze_async` (async-websocket; caller owns pings). Puma plugin: `plugin :mixin_blaze` with `blaze_handler` + **`blaze_ack_policy :on_receipt | :after_handler`**. Note: unreleased `main` (post-`4.0.0`) removes `faye-websocket` and `start_blaze_connect` in favor of `async-websocket` exclusively.
 
 Domain invariants:
 
-- Idempotency key = `message_id` (stable across redeliveries). Persist processed ids before producing side effects, or make effects naturally idempotent (e.g. payment keyed on `trace_id` → → payments.md).
+- Idempotency key = `message_id` (stable across redeliveries). Persist processed ids before producing side effects, or make effects naturally idempotent (e.g. payment keyed on `trace_id` → payments.md).
 - Never ack a message whose handler failed "to make it go away" — that converts a retry into a silent loss.
 - Ack receipts (`source: "ACKNOWLEDGE_MESSAGE_RECEIPT"`) are informational (user read your message); they are not part of the pending-queue covenant but still arrive as frames.
 
 ## Reconnect doctrine
 
-- `Loop` (Go) returns on any disconnect or handler error; **the caller owns reconnecting**. Node's `loop()` reconnects by itself; Ruby's `start_blaze_connect` reconnects, `blaze_async` leaves it to you.
+- `Loop` (Go) returns on any disconnect or handler error; **the caller owns reconnecting**. Node's `loop()` reconnects immediately with no backoff (use `blaze-client.mjs` for backoff); Ruby `4.0.0`'s `start_blaze_connect` reconnects (pass `reconnect: false` to own backoff), `blaze_async` leaves it to you.
 - Reconnect with **global backoff + jitter**: 1s → 2s → 4s → … capped at 60s, ±random fraction, reset after a stable connection (minutes, not seconds). Reconnect storms amplify into gateway-side blocks (below). Rate limits are undocumented — treat 202/429 as backoff signals globally, not per-request.
 - **One connection per bot per gateway.** N live connections ⇒ each un-acked message is pushed to all of them ⇒ N× redelivery and N× duplicate handling. Scale out with one Blaze process feeding a work queue, not with more sockets.
 - Every dial must send `LIST_PENDING_MESSAGES` (Go/Node/Ruby SDKs do this automatically) — that is what resumes the un-acked queue; skipping it means silently missing messages that arrived while disconnected.
@@ -96,7 +98,7 @@ Rule of thumb: duplicate messages at steady rate = missing/wrong acks, not user 
 
 ## Handler patterns
 
-- **Decode explicitly**: Go's `OnMessage` hands you `MessageView.DataBase64` — it does NOT base64-decode or JSON-parse for you. Node decodes only with `parse: true`. Ruby yields raw params per `blaze_handler`.
+- **Decode explicitly**: all SDKs hand you raw `data_base64` (Node removed `parse: true` / `msg.data` in `7.7.2`; Go hands `MessageView.DataBase64`; Ruby yields raw params). Decode base64url/standard base64 explicitly, then JSON-parse for JSON categories (`APP_CARD`, `SYSTEM_SAFE_SNAPSHOT`, …).
 - **Dispatch on `category`**, switch on the PLAIN_/APP_/SYSTEM_ families; ignore unknown categories forward-compatibly.
 - **Offload heavy work**: the Go read loop is synchronous — a slow `OnMessage` blocks the entire socket (read deadline is 10s; parseMessage times out pushing to `readBuffer` after 3s). Push to a durable queue and ack when enqueued-or-processed per your policy; never run HTTP fan-out, LLM calls, or tx building inline in the handler.
 - **Rate-shape replies**: answering N queued messages instantly after reconnect hammers `POST /messages`; drain your reply queue with pacing and 429 backoff (limits are unpublished → custody-and-ops.md § Rate limits & retries).
@@ -127,8 +129,9 @@ Wire-level acceptance for any Blaze integration:
 
 ## Sources
 
-- go: blaze.go v3.25.7 (`Loop`, `BlazeListener`, `connectMixinBlaze`, `readPump`/`writePump`, `writeGzipToConn`, `parseMessage`, `writeMessageAndWait`, category constants)
-- node: dist/blaze/index.d.ts 7.6.0 (BlazeKeystoreClient, BlazeOptions, BlazeHandler, MessageCategory, MessageView/TransferView/TransferData)
-- ruby: mixin_bot 3.0.2 README (`start_blaze_connect`, `blaze_async`, `plugin :mixin_blaze`, `blaze_ack_policy`)
+- go: `blaze.go`, `blaze_dial.go` v4.1.1 (`Loop`, `SetDialOptions`, `BlazeListener`, `connectMixinBlaze`, `readPump`/`writePump`, `writeGzipToConn`, `parseMessage`, `writeMessageAndWait`, category constants) — 2026-12-29
+- node: `dist/blaze/index.d.ts`, `src/blaze/{client,utils}.ts` 7.7.2 (`BlazeKeystoreClient`, `BlazeOptions`, `BlazeHandler`, `decodeMessage`, `MessageView`) — 2026-12-29
+- ruby: `mixin_bot` 4.0.0 (`start_blaze_connect`, `blaze_async`, `plugin :mixin_blaze`, `blaze_ack_policy`) — 2026-12-29
+- clients: `ios-app` `f9aad58e`, `android-app` `91049881`/`ce7e9cc5`, `flutter-app` `b64be960`, `mixin_bot_sdk_dart` `b8c837ff` (`data_base64`-only migration, Dec 2026)
 - docs: api/messages/category.md, api/messages/send.md, api/oauth/oauth.md, api/error-codes.md (7000/7001)
 - live: ohmy.xin incident 2026-09-28 (retransmit 10–30×, 5,794 frames/min, ~70-min storms, gateway-scoped IP block)

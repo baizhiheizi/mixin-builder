@@ -50,7 +50,7 @@ GET /safe/outputs?members=MEMBERS-HASH&threshold=1&asset=ASSET-UUID&offset=SEQUE
 | `state` | `unspent` \| `spent` \| `signed` |
 | `limit` / `order` | page size (Go `ListUnspentOutputs` uses 500; the withdrawal path pins 250) / `ASC` |
 
-Output fields that matter (docs: _resp.safe.outputs.md; go: output.go v3.25.7):
+Output fields that matter (docs: _resp.safe.outputs.md; go: output.go v4.1.1):
 
 - `output_id` — unique id of this UTXO.
 - `transaction_hash` + `output_index` — the pointer you cite as a tx input.
@@ -95,9 +95,9 @@ Reading balances:
 
 | Language | Call |
 |---|---|
-| Go | `ListUnspentOutputs(ctx, membersHash, threshold, assetId, su)` (= state=unspent, offset 0, limit 500); paginate with `ListOutputs(..., state, offsetSequence, limit, su)`; or `ListAssetWithBalance` / `ListAssetWithBalanceByMembers` for pre-aggregated views; `AssetBalance` for one number |
+| Go | `ListUnspentOutputs(ctx, membersHash, threshold, assetId, su)` (= state=unspent, offset 0, limit 500); paginate with `ListOutputs(..., state, offsetSequence, limit, su)`; or `ListAssetWithBalance` / `ListAssetWithBalanceByMembers` for pre-aggregated views; `AssetBalance(ctx, assetId, su)` / `UserAssetBalance(ctx, userID, assetId, su)` for one number |
 | Node | `client.utxo.safeOutputs({members?, threshold?, asset?, state?, limit?, offset?, order?})` → sum `amount`; or `client.utxo.safeAssetBalance(params)` → decimal string; `fetchSafeOutputs` (POST `/safe/outputs/fetch`) for specific ids |
-| Ruby | `safe_outputs` (CLI: `mixinbot call safe_outputs -d '{"asset":"...","state":"unspent"}'`) |
+| Ruby | `safe_outputs` (defaults `limit: 250` in `4.0.0`, API order; CLI: `mixinbot call safe_outputs -d '{"asset":"...","state":"unspent"}'`) |
 
 Group balances: same endpoint with the group's members hash + threshold — deposits, change, and incoming transfers to the group's `MIX` address all land there.
 
@@ -105,7 +105,7 @@ Group balances: same endpoint with the group's members hash + threshold — depo
 
 Three doors, all landing in snapshots (→ reconciliation.md for credit-once patterns and cursor management):
 
-**(a) Direct transfer to the bot.** The payer sends to your `user_id` or your 1-of-1 `MIX` address — same thing (Go `NewUUIDMixAddress([]string{botId}, 1)`, Node `buildMixAddress({members:[botId], threshold:1})`, Ruby `MixinBot::MixAddress`). Nothing to configure. Detect via Blaze `SYSTEM_SAFE_SNAPSHOT` frames (→ blaze.md) or poll `GET /safe/snapshots` (Go `SafeSnapshots(ctx, limit, app, assetId, opponent, offset, su)` — `offset` is `created_at` ISO8601, not a sequence; Node `client.safe.fetchSafeSnapshots({app?, asset?, opponent?, offset?, limit?})` (no `order` in the TS type — paging rules → reconciliation.md § Cursor management); Ruby `safe_snapshots`). Snapshot fields (go: snapshot.go v3.25.7): `snapshot_id`, `user_id`, `opponent_id`, `amount` (**negative = you sent**), `memo`, `request_id` (= trace), `transaction_hash`, `asset_id`, `created_at`, `type`, plus `deposit`/`withdrawal` views. If the payer's wallet errors `10404`, *you* haven't registered with the Sequencer yet (docs: api/sequencer/client-integration.md).
+**(a) Direct transfer to the bot.** The payer sends to your `user_id` or your 1-of-1 `MIX` address — same thing (Go `NewUUIDMixAddress([]string{botId}, 1)`, Node `buildMixAddress({members:[botId], threshold:1})`, Ruby `MixinBot::MixAddress`). Nothing to configure. Detect via Blaze `SYSTEM_SAFE_SNAPSHOT` frames (→ blaze.md) or poll `GET /safe/snapshots` (Go `SafeSnapshots(ctx, limit, app, assetId, opponent, offset, su)` — `offset` is `created_at` ISO8601, not a sequence; Node `client.safe.fetchSafeSnapshots({app?, asset?, opponent?, offset?, limit?})` (no `order` in the TS type — paging rules → reconciliation.md § Cursor management); Ruby `safe_snapshots`). Snapshot fields (go: snapshot.go v4.1.1): `snapshot_id`, `user_id`, `opponent_id`, `amount` (**negative = you sent**), `memo`, `request_id` (= trace), `transaction_hash`, `asset_id`, `created_at`, `type`, plus `deposit`/`withdrawal` views. If the payer's wallet errors `10404`, *you* haven't registered with the Sequencer yet (docs: api/sequencer/client-integration.md).
 
 Incoming snapshot, abbreviated:
 
@@ -152,7 +152,7 @@ One canonical pipeline; every SDK wraps it (docs: api/sequencer/transactions.md)
    [{"receivers": ["UUID-1","UUID-2"], "index": 0, "hint": "UNIQUE-UUID"}]
    → [{"mask": "KERNEL-MASK-KEY", "keys": ["K1","K2"]}]
    ```
-   `receivers` are **sorted**; `index` MUST equal the recipient's output slot in the tx; `hint` is a unique UUID — Go derives it from `blake3(traceId) || index`, stable per (trace, recipient) (go: transaction.go v3.25.7). Mainnet/XIN-member ghosts are derived client-side; only UUID receivers hit this endpoint.
+   `receivers` are **sorted**; `index` MUST equal the recipient's output slot in the tx; `hint` is a unique UUID — Go derives it from `blake3(traceId) || index`, stable per (trace, recipient) (go: transaction.go v4.1.1). Mainnet/XIN-member ghosts are derived client-side; only UUID receivers hit this endpoint.
 4. **Assemble the kernel raw tx** — version `0x05`, `inputs [{hash, index}]`, outputs `[{type:0, amount, keys, mask, script} | {type:161, amount, withdrawal:{address, tag}}]`, `references []hash`, `extra` ≤ 256 B (kernel `common/transaction.go`). Extra/memo bytes are **raw hex** — supply the exact bytes; no implicit base64/msgpack conversion (docs: client-integration.md).
 5. **Verify** — `POST /safe/transaction/requests` `[{"request_id": traceId, "raw": hex}]`. Response per tx: `state`, `views`, `receivers`, `transaction_hash`. `views` holds one view-key scalar **per input**, aligned with input order (withdrawal-type outputs also surface `{destination, tag, withdrawal_hash}` rows). **Assert `len(views) == len(inputs)`** — Go hard-errors on mismatch, and a misalignment silently signs with wrong keys.
 6. **Sign each input** with the **spend key** (Ed25519): per-input signing key = derived `view[i] + spendKey` scalar sum, signature over the versioned tx `PayloadHash()`; signatures land in a per-input signature map (multisig senders sign at their own key index within the output script).
@@ -190,7 +190,7 @@ Failure points and safe retries (trace stays fixed through all of them):
 | stuck at `signed` | kernel hasn't finalized | wait; never re-spend those inputs with a new trace |
 | `UtxoInsufficientError` / `'insufficient total input outputs'` | change settling or dust | backoff retry same trace (2–5 s), or consolidate first |
 
-### Go (v3.25.7)
+### Go (v4.1.1)
 
 | Need | Call |
 |---|---|
@@ -201,11 +201,11 @@ Failure points and safe retries (trace stays fixed through all of them):
 | Split change into sized outputs | `SendTransactionWithChangeOutputs(..., splitAmount, splitCount, ...)` — anti-dust |
 | Pin UTXOs + custom change | `SendTransactionWithOutputs` / `SendTransactionWithUtxosAndChangeOutputs` |
 | Low-level build/verify/send | `BuildRawTransaction` → `VerifyRawTransaction` → `SendRawTransaction` |
-| Query | `GetTransactionById(ctx, requestId)` / `GetTransactionByIdWithSafeUser` |
+| Query | `GetTransactionById(ctx, requestId, su)` (`GetTransactionByIdWithSafeUser` removed in v4) |
 
 **Go signing gap:** `signRawTransaction` is unexported — the public Go API **cannot sign a raw tx you built yourself**. Real options: use the high-level `Send*` (signing internal), use fox-one `mixin-sdk-go`, or do manual signing in Node. Also note Go send paths cap `references` at 2 (kernel allows 16).
 
-### Node (7.6.0) — full manual chain
+### Node (7.7.2) — full manual chain
 
 ```js
 const outputs = await client.utxo.safeOutputs({ asset: assetId, state: 'unspent' });
@@ -221,11 +221,11 @@ const signed   = signSafeTransaction(tx, verified[0].views, spendPrivateKey /*, 
 const sent     = await client.utxo.sendTransactions([{ request_id: traceId, raw: signed }]);
 ```
 
-`getUnspentOutputsForRecipients(outputs, recipients, {includeInscriptions?})` → `{utxos, change}`, throws `'insufficient total input outputs'` — same retry semantics as Go's `UtxoInsufficientError`. `decodeSafeTransaction(raw)` inspects a raw tx; errors surface as `ResponseError{code, description, status, requestId}` (node: dist/index.d.ts 7.6.0).
+`getUnspentOutputsForRecipients(outputs, recipients, {includeInscriptions?})` → `{utxos, change}`, throws `'insufficient total input outputs'` — same retry semantics as Go's `UtxoInsufficientError`. `decodeSafeTransaction(raw)` inspects a raw tx; errors surface as `ResponseError{code, description, status, requestId}` (node: dist/index.d.ts 7.7.2).
 
-### Ruby (mixin_bot 3.0.2)
+### Ruby (mixin_bot 4.0.0)
 
-`MixinBot.api.create_transfer(members:, asset_id:, amount:, memo:, trace_id:)` runs the whole Safe pipeline (UTXO select → build → verify → sign → submit); configure `spend_key` first; `members:` + `threshold:` targets a multisig group; `create_safe_transfer` is the explicit name. Lower-level, Go-parity: `build_utxos` → `build_safe_transaction` → `verify_raw_transaction` (alias `create_safe_transaction_request`) → `sign_safe_transaction` → `send_safe_transaction(requests:)`; aliases `send_transaction`, `send_transfer_transaction`, `get_transaction_by_id` → `safe_transaction` (ruby: mixin_bot 3.0.2 README). `MixinBot::MixAddress` also exposes `request_or_generate_ghost_keys`.
+`MixinBot.api.create_transfer(members:, asset_id:, amount:, memo:, trace_id:)` runs the whole Safe pipeline (UTXO select → build → verify → sign → submit); configure `spend_key` first; `members:` + `threshold:` targets a multisig group; `create_safe_transfer` is the explicit name. Lower-level, Go-parity: `build_utxos` → `build_safe_transaction` → `verify_raw_transaction` (alias `create_safe_transaction_request`) → `sign_safe_transaction` → `send_safe_transaction(requests:)`; aliases `send_transaction`, `send_transfer_transaction`, `get_transaction_by_id` → `safe_transaction` (ruby: mixin_bot 4.0.0 `API_COVERAGE.md`). `MixinBot::MixAddress` also exposes `request_or_generate_ghost_keys`. Note `4.0.0` changes: `safe_outputs` defaults `limit: 250` (was 500) and omits default `order=ASC` / zero `offset`; `build_utxos` consumes API order instead of sorting ascending; deterministic XIN ghost keys with `trace_id` require `spend_key`.
 
 **Verify it worked (transfer):** poll `GET /safe/transactions/:id` (Go `GetTransactionById`, Node `client.utxo.fetchTransaction`, Ruby `safe_transaction`) until `state == "spent"` **and** `snapshot_at` is set; the counterparty sees the incoming `SYSTEM_SAFE_SNAPSHOT`. State stuck at `signed` past a finality window usually means an input was a not-yet-finalized change output — inspect, wait, resubmit with the same trace.
 
@@ -240,9 +240,9 @@ A group is just a `MIX` address — `MIX(members, threshold)`, members sorted, t
 | Unlock | `POST /safe/multisigs/:id/unlock` | releases an incomplete request; only before the threshold is reached |
 | Fetch | `GET /safe/multisigs/:id` | by request id **or** tx hash |
 
-Request fields (go: safe_multisigs.go v3.25.7): `request_id`, `transaction_hash`, `asset_id`, `amount`, `senders` + `senders_threshold`, `signers` (who has signed), `state`, `raw_transaction`, `extra`, `views`, `receivers`, `revoked_by`, `inscription_hash`.
+Request fields (go: safe_multisigs.go v4.1.1): `request_id`, `transaction_hash`, `asset_id`, `amount`, `senders` + `senders_threshold`, `signers` (who has signed), `state`, `raw_transaction`, `extra`, `views`, `receivers`, `revoked_by`, `inscription_hash`.
 
-A 2-of-3 request after one signature (fields per go: safe_multisigs.go v3.25.7):
+A 2-of-3 request after one signature (fields per go: safe_multisigs.go v4.1.1):
 
 ```json
 {"data": {"request_id": "TRACE", "transaction_hash": "KERNEL-HASH", "asset_id": "UUID",
@@ -268,7 +268,7 @@ SDK: Go `CreateSafeMultisigRequest(ctx, []*KernelTransactionRequestCreateRequest
 
 **Verify it worked (multisig):** poll `GET /safe/multisigs/:id` until `signers` reaches the threshold and the state finalizes, then `GET /safe/transactions/:id` (by the request's tx hash) for `state == "spent"` + snapshot. After an unlock, assert the request shows released before reusing its pinned UTXOs.
 
-## Route API — the client's trading/service family (verified ios-app@master, 2026-10-17)
+## Route API — the client's trading/service family (verified ios-app@master, 2026-10-17; auth unchanged 2026-12-29)
 
 The Messenger client talks to a parallel service family with its **own auth scheme**, distinct from the bot JWT: hosts `api.route.mixin.one`, `api.reward.mixin.one`, `api.cash.mixin.one`, `api.earn.mixin.one`. It powers the built-in swap/limit/perps UI (`mixin://mixin.one/swap` → schemas.md §1b), web3 wallets, gasless txs, market data, and the buy ramp. Surface (paths are prefixed per host): `/web3/tokens`, `/web3/quote`, `/web3/swap`, `/limit_orders`, `/perps/markets|orders|positions`, `/markets`, `/prices/alerts`, `/wallets`, `/web3/estimate-fee`, `/web3/rpc?chain_id=`, `/web3/gasless/{fees,prepare,submit}`, `/ramp/weburl`.
 
@@ -278,14 +278,14 @@ Auth (RouteAPI.swift `sign`): fetch the counterparty bot's session public key (`
 
 Moving funds on-chain. The **destination output is built first** with **no ghost key**: `type 161` (`OutputTypeWithdrawalSubmit` = `0xa1`), `withdrawal: {address: destination, tag}`. Fees go to the cashier `674d6776-d600-4346-af46-58e77d8df185` (Go `MixinFeeUserId`, Node `MixinCashier`).
 
-**Fee quote:** `GET /safe/assets/:assetId/fees?destination=` → (node: dist/index.d.ts 7.6.0)
+**Fee quote:** `GET /safe/assets/:assetId/fees?destination=` → (node: dist/index.d.ts 7.7.2)
 
 ```json
 [{"type":"withdrawal_fee","amount":"0.00021","asset_id":"WITHDRAWN-ASSET-UUID","priority":1},
  {"type":"withdrawal_fee","amount":"0.0000089","asset_id":"CHAIN-ASSET-UUID","priority":3}]
 ```
 
-Quotes come in **both** the withdrawn asset (same-asset) and the chain asset. Builders: Go `ReadAssetFee(ctx, assetId, destination, su)`, Node `client.safe.fetchFee(asset, destination)`; `ReadSafeFees(su)` for a global table. Choose deliberately: Go's `SendWithdrawal` picks the first same-asset quote when `preferAssetFeeOverChainFee=true`, otherwise the **last** quote in the response — quote explicitly if the choice matters.
+Quotes come in **both** the withdrawn asset (same-asset) and the chain asset. Builders: Go `ReadAssetFee(ctx, assetId, destination, su)`, Node `client.safe.fetchFee(asset, destination)`; `ReadSafeFees(su)` for a global table. Choose deliberately: Go's `SendWithdrawal` prefers the same-asset quote when `preferAssetFeeOverChainFee=true` and the chain-asset quote otherwise (`c7f3a395`) — quote explicitly if the choice matters.
 
 **Fee branching** — the kernel rejects withdrawal txs without a matching fee (`20124` insufficient fee, `20135` fee too small):
 
@@ -294,21 +294,21 @@ Quotes come in **both** the withdrawn asset (same-asset) and the chain asset. Bu
 | **Same-asset fee** | fee `asset_id` == withdrawn asset | **One tx**: outputs `[destination(type 161), cashier fee, change]` |
 | **Chain-asset fee** | fee paid in the chain's asset (e.g. ETH fee for a USDT withdrawal) | **Two txs**: (1) withdrawal tx `[destination(161), change]`; (2) fee tx `[cashier fee, fee change]`, trace `UniqueObjectId(traceId, "FEE")`, **references `[blake3Hash(withdrawalRaw)]`** — verify and send both **as a pair, in one request** |
 
-Go: `SendWithdrawal(ctx, assetId, destination, tag, amount, traceId, preferAssetFeeOverChainFee, memo, su)` → `[]*SequencerTransactionRequest`; **`len(result)` tells you the branch** (1 = same-asset, 2 = chain-asset). `WithdrawalWithUtxos(ctx, traceId, feeAssetId, feeAmount, assetId, destination, tag, memo, amount, utxos, feeUtxos, su)` pins your own UTXO sets (the SDK's default fee-UTXO selection is the subject of an open 2026-08 issue — pin when fee UTXOs are settling).
+Go: `SendWithdrawal(ctx, assetId, destination, tag, amount, traceId, preferAssetFeeOverChainFee, memo, su)` → `[]*SequencerTransactionRequest`; **`len(result)` tells you the branch** (1 = same-asset, 2 = chain-asset). `WithdrawalWithUtxos(ctx, traceId, feeAssetId, feeAmount, assetId, destination, tag, memo, amount, utxos, feeUtxos, su)` pins your own UTXO sets (fee-UTXO selection and same-asset supplied-UTXO bugs were **fixed in Go SDK v4.1.0**, commit `c7f3a395`: outpoint deduping, checks all verified requests' states, strict `parseKernelAmount`).
 
 ```go
 reqs, err := bot.SendWithdrawal(ctx, assetId, destination, tag, amount, traceId, false, memo, su)
 // len(reqs) == 1 → same-asset fee; len(reqs) == 2 → chain-asset fee (reqs = withdrawal + FEE tx)
 for _, r := range reqs {
     for {
-        tx, err := bot.GetTransactionById(ctx, r.RequestID) // poll until state == "spent"
+        tx, err := bot.GetTransactionById(ctx, r.RequestID, su) // poll until state == "spent"
         if err == nil && tx.State == "spent" { break }
         time.Sleep(3 * time.Second)
     }
 }
 ```
 
-Node two-tx skeleton (helpers verified against dist/index.js 7.6.0; `buildSafeTransaction` emits a type-161 output for any recipient carrying `destination`):
+Node two-tx skeleton (helpers verified against dist/index.js 7.7.2; `buildSafeTransaction` emits a type-161 output for any recipient carrying `destination`):
 
 ```js
 const wRecipients = [{ amount, destination, tag: tag ?? '' }];           // + change after selecting
@@ -371,7 +371,7 @@ const { utxos } = getUnspentOutputsForRecipients(outs, recipients); // consumes 
 Inscription (collectible) outputs are special UTXOs: the output/tx carries `inscription_hash` — that's how you distinguish them from common transfers (docs: api/inscription.md).
 
 - **Read side**: `GET /safe/inscriptions/collections/:hash` (by deploy tx hash or kernel asset id), `GET /safe/inscriptions/items/:hash`. Go `ReadCollection` / `ReadCollectionItems` / `ReadInscription` — types `Collection`, `Inscription{Deploy, Distribute, Inscribe, Occupy}`, `Treasury` (read-side only; writing = building a Safe tx with an inscription extra). Node `client.safe.fetchInscriptionCollection(hash)` / `fetchInscriptionItem(hash)` / `fetchInscriptionItems(collectionHash, offset?)`.
-- **Transfer = spend the inscription output ENTIRELY**: exactly **1 input, 1 output, no split/merge/change** (docs: inscription.md — "there can only be 1 input and 1 output for a inscription transaction"). Node: `client.safe.transferInscription({...})` (spend key defaults to keystore) or standalone `transferInscription(utxoClient, params)`; `getInscriptionOutput(utxo, inscriptionHash, {members?, threshold?, limit?})` locates the UTXO. `TransferInscriptionParams`: `inscriptionHash?` \| `utxo?`, `receivers`, `threshold`, `spendPrivateKey`, `memo?`, `signerIndex?`, `request_id?`, `members?`, `ownershipThreshold?` (node: dist/index.d.ts 7.6.0).
+- **Transfer = spend the inscription output ENTIRELY**: exactly **1 input, 1 output, no split/merge/change** (docs: inscription.md — "there can only be 1 input and 1 output for a inscription transaction"). Node: `client.safe.transferInscription({...})` (spend key defaults to keystore) or standalone `transferInscription(utxoClient, params)`; `getInscriptionOutput(utxo, inscriptionHash, {members?, threshold?, limit?})` locates the UTXO. `TransferInscriptionParams`: `inscriptionHash?` \| `utxo?`, `receivers`, `threshold`, `spendPrivateKey`, `memo?`, `signerIndex?`, `request_id?`, `members?`, `ownershipThreshold?` (node: dist/index.d.ts 7.7.2).
 - **Operation extras**: `buildInscriptionOperationExtra(operation)` / `decodeInscriptionOperationExtra` — JSON-encoded op (`inscribe`+`recipient`, `distribute`+`sequence`, `occupy`+`sequence`, or `version/mode` with `InscriptionModeInstant=1` / `InscriptionModeDone=2`). Deploy/inscribe follow the kernel INSCRIPTION.md spec via ordinary Safe txs with these extras.
 - **UTXO selectors skip inscriptions by default** — `getUnspentOutputsForRecipients(..., {includeInscriptions})` filters outputs with `inscription_hash` unless opted in; Go high-level sends exclude them too. Never spend an inscription output as ordinary value.
 - Released an inscription carelessly? **Re-occupy** it with a new occupancy transaction (docs: inscription.md rule 3).
@@ -391,7 +391,7 @@ Go: `CreateObjectStorageTransaction(ctx, recipients, utxos, extra, traceId, refe
 ```go
 // 1) store the payload (XIN), then 2) reference it from the operational tx
 str, err := bot.CreateObjectStorageTransaction(ctx, nil, nil, payload, storeTrace, nil, "", su)
-// poll bot.GetTransactionById(ctx, str.RequestID) until spent, then:
+// poll bot.GetTransactionById(ctx, str.RequestID, su) until spent, then:
 _, err = bot.SendTransaction(ctx, opAssetId, opRecipients, opTrace, pointerExtra,
     []string{str.TransactionHash}, su)      // references = [storage tx hash]
 ```
@@ -414,9 +414,9 @@ Payments monitoring should ride snapshots, not balance polling: → reconciliati
 
 ## Sources
 
-- docs: api/sequencer/{transactions,outputs,multisigs,deposit,overview,client-integration}.md; api/inscription.md; api/withdrawal/address-add.md; api/_partials/_resp.safe.{outputs,requests,request,entry,deposits}.md (developers.mixin.one HEAD 2026-10-05)
-- go: bot-api-go-client v3.25.7 — transaction.go, withdrawal.go, object.go, output.go, asset.go, safe_multisigs.go, address.go, invoice.go, inscription.go, tip.go, crypto.go, snapshot.go
-- node: @mixin.dev/mixin-node-sdk 7.6.0 — dist/index.d.ts, dist/index.js (safe-tx helpers, endpoints, constants, inscription/storage)
-- ruby: mixin_bot 3.0.2 README (2026-10-09)
-- kernel: MixinNetwork/mixin common/transaction.go (master, fetched 2026-10-11) — `SliceCountLimit=256`, `ReferencesCountLimit=16`, `ExtraSizeGeneralLimit=256`, `ExtraSizeStorageStep=1024`, `ExtraSizeStorageCapacity=4 MiB`, `ExtraStoragePriceStep="0.0001"`, `OutputTypeScript=0x00`, `OutputTypeWithdrawalSubmit=0xa1`, `TxVersionHashSignature=0x05`
-- github.com/MixinNetwork/bot-api-go-client issues (open as of 2026-10: consolidation helper request 2025-07, fee-UTXO assignment 2026-08)
+- docs: api/sequencer/{transactions,outputs,multisigs,deposit,overview,client-integration}.md; api/inscription.md; api/withdrawal/address-add.md; api/_partials/_resp.safe.{outputs,requests,request,entry,deposits}.md (docs content 2026-08-02)
+- go: `bot-api-go-client/v4` v4.1.1 — `transaction.go`, `withdrawal.go` (`c7f3a395`), `object.go`, `output.go`, `asset.go`, `safe_multisigs.go`, `address.go`, `invoice.go`, `inscription.go`, `tip.go`, `crypto.go`, `snapshot.go` (2026-12-29)
+- node: `@mixin.dev/mixin-node-sdk` 7.7.2 — `dist/index.d.ts`, `dist/index.js` (safe-tx helpers, endpoints, constants, inscription/storage)
+- ruby: `mixin_bot` 4.0.0 `CHANGELOG.md` / `API_COVERAGE.md` (2026-12-29)
+- kernel: `MixinNetwork/mixin` `common/transaction.go` (`v0.19.13`, checked 2026-12-29) — `SliceCountLimit=256`, `ReferencesCountLimit=16`, `ExtraSizeGeneralLimit=256`, `ExtraSizeStorageStep=1024`, `ExtraSizeStorageCapacity=4 MiB`, `ExtraStoragePriceStep="0.0001"`, `OutputTypeScript=0x00`, `OutputTypeWithdrawalSubmit=0xa1`, `TxVersionHashSignature=0x05`
+- github.com/MixinNetwork/bot-api-go-client issues (open as of 2026-10: consolidation helper request 2025-07; fee-UTXO selection fixed in v4.1.0)

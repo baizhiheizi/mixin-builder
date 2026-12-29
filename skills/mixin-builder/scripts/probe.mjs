@@ -84,7 +84,7 @@ function ed25519PrivateFromSeed(seed) {
 
 const b64u = (buf) => Buffer.from(buf).toString("base64url");
 
-function signToken(ks, method, uri, body = "") {
+function signToken(ks, method, uri, body = "", requestId = crypto.randomUUID()) {
   const seed = seedFromKeyMaterial(ks.session_private_key);
   const priv = ed25519PrivateFromSeed(seed);
   const sig = crypto.createHash("sha256").update(`${method}${uri}${body}`).digest("hex");
@@ -94,8 +94,8 @@ function signToken(ks, method, uri, body = "") {
     uid: ks.app_id,
     sid: ks.session_id,
     iat: now,
-    exp: now + 60 * 30,
-    jti: crypto.randomUUID(),
+    exp: now + 60 * 5,
+    jti: requestId,
     sig,
     scp: "FULL",
   };
@@ -123,11 +123,14 @@ function uuidToBytes(u) {
   return Buffer.from(u.replace(/-/g, ""), "hex");
 }
 
-async function apiGet(path, token) {
+async function apiGet(path, ks) {
+  // Server rejects requests where X-Request-Id does not match the JWT jti claim (request_id_mismatch).
+  const requestId = crypto.randomUUID();
+  const token = ks ? signToken(ks, "GET", path, "", requestId) : undefined;
   const res = await fetch(API + path, {
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      "X-Request-Id": crypto.randomUUID(),
+      "X-Request-Id": requestId,
       // Without an explicit UA, Node's fetch sends "node" and the API answers 10006 "Update required".
       "User-Agent": "mixin-builder-probe/1.0",
     },
@@ -164,11 +167,10 @@ async function cmdComputer() {
 
 async function cmdMe(ksPath) {
   const ks = loadKeystore(ksPath);
-  const token = signToken(ks, "GET", "/safe/me");
-  const me = await apiGet("/safe/me", token);
+  const me = await apiGet("/safe/me", ks);
   console.log(`# GET /safe/me @ ${stamp()}`);
   console.log(JSON.stringify(me, null, 2));
-  // has_safe is the Safe-registration flag (go: cli/register.go checks me.HasSafe v3.25.7); user_id is present either way.
+  // has_safe is the Safe-registration flag (go: cli/register.go checks me.HasSafe v4.1.1); user_id is present either way.
   console.log(`\nauth: ok (a 401 here would mean a JWT/signing issue → references/identity-and-keys.md § Request auth)`);
   console.log(`safe-registered (has_safe): ${me?.has_safe === true}${me?.has_safe ? "" : " — messaging works, but register before moving money: POST /safe/users (references/identity-and-keys.md)"}`);
 }
@@ -201,10 +203,10 @@ async function cmdOutputs(ksPath, flags) {
     });
     if (flags.asset) params.set("asset", flags.asset);
     const path = `/safe/outputs?${params.toString()}`;
-    const outs = await apiGet(path, signToken(ks, "GET", path));
+    const outs = await apiGet(path, ks);
     const list = Array.isArray(outs) ? outs : [];
     for (const o of list) {
-      if (seen.has(o.output_id)) continue; // offset is inclusive — same dedupe as Go AssetBalanceWithSafeUser
+      if (seen.has(o.output_id)) continue; // offset is inclusive — same dedupe as Go UserAssetBalance
       seen.add(o.output_id);
       const a = (byAsset[o.asset_id] ??= { sum: 0n, count: 0, inscriptions: 0 });
       a.sum += toUnits(String(o.amount)); a.count++;
@@ -235,7 +237,7 @@ async function cmdSnapshots(ksPath, flags) {
     const params = new URLSearchParams({ limit: "20", ...q });
     if (flags.asset) params.set("asset", flags.asset);
     const path = `/safe/snapshots?${params.toString()}`;
-    const r = await apiGet(path, signToken(ks, "GET", path));
+    const r = await apiGet(path, ks);
     return Array.isArray(r) ? r : [];
   };
   const recent = await get({});
@@ -252,8 +254,7 @@ async function cmdSnapshots(ksPath, flags) {
 async function cmdSnapshot(id, ksPath) {
   const ks = loadKeystore(ksPath);
   const path = `/safe/snapshots/${id}`;
-  const token = signToken(ks, "GET", path);
-  const snap = await apiGet(path, token);
+  const snap = await apiGet(path, ks);
   console.log(`# GET /safe/snapshots/${id} @ ${stamp()}`);
   console.log(JSON.stringify(snap, null, 2));
 }

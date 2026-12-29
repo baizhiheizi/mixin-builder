@@ -1,4 +1,4 @@
-# Go echo bot (bot-api-go-client v3.25.7)
+# Go echo bot (bot-api-go-client/v4 v4.1.1)
 
 Minimal Blaze echo bot: replies `echo: <text>` to every inbound `PLAIN_TEXT`.
 
@@ -16,6 +16,7 @@ Behavior:
 
 ## What it demonstrates
 
+- **User-Agent**: `bot.SetUserAgent("mixin-echo-bot/1.0")` configures both HTTP and Blaze handshakes (`v4` warns once if left empty or default).
 - **Ack semantics**: `SyncAck() == true` makes the SDK send `ACKNOWLEDGE_MESSAGE_RECEIPT {message_id, status:READ}` after `OnMessage` returns (blaze.go `Loop`). Not acking causes gateway retransmit storms.
 - **Idempotent echo**: the reply `message_id` is derived deterministically from the inbound `message_id` (`sha256("echo:"+id)` → UUID), so a crash between reply and ack cannot produce duplicate replies on redelivery — the network dedupes by `message_id`.
 - **Reconnect backoff**: `Loop` returns on disconnect; the caller re-loops with exponential backoff 1s → 60s cap (×2, ±50% jitter, reset after a healthy 60s run).

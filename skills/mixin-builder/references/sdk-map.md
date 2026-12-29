@@ -2,25 +2,25 @@
 
 The protocol is canonical (REST + Blaze wire); SDKs are adapters. This map tells you **which file to open** per topic per language. Never emit a symbol that you haven't seen in the file below *in the installed version* — the REST fallback is always correct.
 
-Verified against: Go v3.25.7 · Node 7.6.0 · Ruby 3.0.2 (2026-10-11, → compatibility.md).
+Verified against: Go v4.1.1 · Node 7.7.2 · Ruby 4.0.0 (2026-12-29, → compatibility.md).
 
-## Go — `github.com/MixinNetwork/bot-api-go-client/v3`
+## Go — `github.com/MixinNetwork/bot-api-go-client/v4`
 
-Actively released by Mixin Network. Flat package, import alias `bot`. Process-global config (`SetBaseUri`, `SetBlazeUri`, `SetUserAgent`, `WithAPIKey` in `request.go`) — call from `main()` only.
+Actively released by Mixin Network (`go 1.27.4`). Flat package, import alias `bot`. Process-global config (`SetBaseUri`, `SetBlazeUri`, `SetUserAgent`, `WithAPIKey` in `request.go`) — call from `main()` only. `SetUserAgent` covers both HTTP and Blaze and logs a warning once if empty or left on the SDK default.
 
 | Topic | Open | Key exports (verified) |
 |---|---|---|
-| Auth / JWT | `auth.go` | `SignAuthenticationToken`, `SignAuthenticationTokenWithRequestID`, `OAuthGetAccessToken` |
-| Identity / users | `user.go`, `safe.go` | `UserMe(accessToken)`, `RequestUserMe(su)`, `GetUser`, `SearchUser`, `CreateUser(Simple)`, `UpdateTipPin`; `SafeUser`, `NewSafeUser` |
-| Blaze | `blaze.go` | `BlazeListener{OnMessage, OnAckReceipt, SyncAck}`, `NewBlazeClientWithSafeUser`, `BlazeClient.Loop/SendPlainText/SendAppCard/...` |
+| Auth / JWT / OAuth | `auth.go`, `oauth.go`, `request.go` | `SignAuthenticationTokenWithRequestID`, `SignAuthenticationTokenWithoutBody`, `SignOauthAccessToken`, `OAuthNewCodeVerifier`, `OAuthExchangeCode`, `OAuthUser`, `RequestWithOAuthUser`, `RequestWithUser`, `RequestWithId` (`OAuthGetAccessToken` deprecated; `SignAuthenticationToken` & `Request` removed in v4) |
+| Identity / users | `user.go`, `safe.go` | `UserMeForOAuth(ou)`, `RequestUserMe(su)`, `UserMeWithRequestID`, `GetUser`, `SearchUser(ctx, query, su)`, `CreateUser(Simple)`, `UpdateTipPin`; `SafeUser`, `NewSafeUser` (`UserMe(accessToken)` removed in v4) |
+| Blaze | `blaze.go`, `blaze_dial.go` | `BlazeListener{OnMessage, OnAckReceipt, SyncAck}`, `NewBlazeClientWithSafeUser`, `BlazeClient.SetDialOptions` (replaces `SetupDailer`, uses `github.com/coder/websocket`), `Loop`, `SendPlainText/SendAppCard/...` |
 | Messages | `message.go` | `PostMessage(conv, recipient, id, category, dataBase64, su)`, `PostMessageRequest`, `PostMessages`, `PostAcknowledgements`, `Encrypt/DecryptMessageData` |
-| Conversations | `conversation.go`, `utils.go` | `ConversationShow`, `CreateGroupConversation`, `CreateContactConversation`, `UpdateParticipants`, `JoinConversation`, `RotateConversation`; `UniqueConversationId` |
-| Outputs (UTXOs) | `output.go` | `ListUnspentOutputs(membersHash, threshold, assetId, su)`, `ListOutputs(...offset, limit)`, `*ByToken` variants |
+| Conversations | `conversation.go`, `utils.go` | `ConversationShow`, `CreateGroupConversation`, `CreateContactConversation`, `UpdateParticipants`, `JoinConversation`, `RotateConversation`; `UniqueConversationId` (`ConversationShowByToken` removed in v4) |
+| Outputs (UTXOs) | `output.go` | `ListUnspentOutputs(membersHash, threshold, assetId, su)`, `ListOutputs(...offset, limit)` (`*ByToken` removed in v4) |
 | Ghost keys | `safe.go`, `transaction.go` | `RequestSafeGhostKeys`, `RequestGhostRecipientsWithTraceId` |
-| Send / build / verify | `transaction.go` | `SendTransferTransaction`, `SendTransaction`, `SendTransactionWithOutputs`, `SendTransactionUntilSufficient`, `BuildRawTransaction`, `VerifyRawTransaction`, `SendRawTransaction`, `GetTransactionById` |
-| Withdrawals | `withdrawal.go` | `SendWithdrawal(assetId, destination, tag, amount, traceId, preferAssetFeeOverChainFee, memo, su)`, `WithdrawalWithUtxos`, `MixinFeeUserId` |
-| Fees / assets | `asset.go`, `network_asset.go`, `network.go` | `ReadAssetFee(assetId, destination, su)`, `ReadSafeFees`, `FetchAssets`, `ReadAsset`, `AssetSearch`, `ReadAssetTicker`, `ReadNetworkAssetsTop` (network = no auth) |
-| Snapshots | `snapshot.go` | `SafeSnapshots(limit, app, assetId, opponent, offset, su)`, `SafeSnapshotById`, `SafeNotifySnapshot`; legacy in `snapshot_legacy.go` |
+| Send / build / verify | `transaction.go` | `SendTransferTransaction`, `SendTransaction`, `SendTransactionWithOutputs`, `SendTransactionUntilSufficient`, `BuildRawTransaction`, `VerifyRawTransaction`, `SendRawTransaction`, `GetTransactionById(ctx, id, su)` (`GetTransactionByIdWithSafeUser` removed in v4) |
+| Withdrawals | `withdrawal.go` | `SendWithdrawal(assetId, destination, tag, amount, traceId, preferAssetFeeOverChainFee, memo, su)`, `WithdrawalWithUtxos`, `MixinFeeUserId` (fee/UTXO selection fixed in v4.1.0) |
+| Fees / assets | `asset.go`, `network_asset.go`, `network.go` | `AssetBalance(ctx, assetId, su)`, `UserAssetBalance(ctx, userID, assetId, su)`, `ReadAssetFee(assetId, destination, su)`, `ReadSafeFees`, `FetchAssets`, `ReadAsset`, `AssetSearch`, `ReadAssetTicker`, `ReadNetworkAssetsTop` (`AssetBalanceWithSafeUser` removed; `Asset.Dust` added) |
+| Snapshots | `snapshot.go` | `SafeSnapshots(limit, app, assetId, opponent, offset, su)`, `SafeSnapshotById`, `SafeNotifySnapshot`; legacy in `snapshot_legacy.go` (`*ByToken` removed in v4) |
 | Multisig | `safe_multisigs.go`, `multisigs.go` | `CreateSafeMultisigRequest`, `FetchSafeMultisigRequest`, `CreateMultisigRawTx` (Safe); legacy `multisigs.go` |
 | Addresses / deposit entries | `address.go`, `safe_deposit_entries.go`, `safe_deposits.go` | `CreateAddress`, `GetAddressesByAssetId`, `DeleteAddress`, `CheckAddress`; `CreateDepositEntry`, `FetchPendingSafeDeposits` |
 | MIX/MIN addresses | `mix.go`, `invoice.go` | `NewUUIDMixAddress`, `NewMainnetMixAddress`, `NewMixAddressFromString`; `NewMixinInvoice`, `NewMixinInvoiceFromString` |
@@ -34,9 +34,9 @@ Actively released by Mixin Network. Flat package, import alias `bot`. Process-gl
 
 **Known gaps (Go):** no exported per-input signing (signing happens inside `Send*` — manual sign/verify flows need Node/Ruby or fox-one `mixin-sdk-go`); no Safe-multisig cancel/unlock; no inscription *write* helpers; Blaze `Loop` does not auto-reconnect (caller loops).
 
-## Node — `@mixin.dev/mixin-node-sdk` (≥ 7.6.0, node ≥ 20)
+## Node — `@mixin.dev/mixin-node-sdk` (≥ 7.7.2, package declares `node >=24.15.0`)
 
-Types: `dist/index.d.ts` (main) + `dist/blaze/index.d.ts` (Blaze subpath). Client: `MixinApi({keystore})` → namespaces `user message conversation utxo safe multisig transfer network address payment pin oauth asset attachment circle code collection external app`. Blaze: `import { BlazeKeystoreClient } from '@mixin.dev/mixin-node-sdk/blaze'` (a factory, no `new`), **but see Known gaps: it can't connect today**. REST calls are fine (axios sends its own User-Agent).
+Types: `dist/index.d.ts` (main) + `dist/blaze/index.d.ts` (Blaze subpath). Client: `MixinApi({keystore, requestConfig?})` (`RequestConfig.userAgent` + default UA `mixin-node-sdk/7.7.2` outside browsers; HTTP binds `X-Request-Id == jti` and enforces 5-min JWT) → namespaces `user message conversation utxo safe multisig transfer network address payment pin oauth asset attachment circle code collection external app`. Blaze: `import { BlazeKeystoreClient } from '@mixin.dev/mixin-node-sdk/blaze'` (a factory, no `new`). `7.7.2` fixed `7.6.0`'s missing `User-Agent` (`10006`) via `BlazeOptions.userAgent` (default `mixin-node-sdk/7.7.2`) and removed `BlazeOptions.parse`, `MessageView.data`, and `TransferData` (`decodeMessage(data)` returns `data_base64` only).
 
 | Topic | Namespace / export |
 |---|---|
@@ -57,13 +57,15 @@ Types: `dist/index.d.ts` (main) + `dist/blaze/index.d.ts` (Blaze subpath). Clien
 | Pay links | `buildMixinOneSafePaymentUri` |
 | Errors | `ResponseError{code, description, status, extra, requestId}` |
 
-**Known gaps (Node):** no Safe-multisig cancel; `payment` namespace is the checker API, not card payment. **`BlazeKeystoreClient` (7.6.0) can't connect**: it opens the socket with no `User-Agent`, `blaze.mixin.one` rejects the handshake with HTTP 202 `10006 Update required`, and the client stays in CONNECTING forever with no error (live-checked 2026-10-13). `BlazeOptions` has no headers option. Use `assets/scaffold-bot-echo/node/blaze-client.mjs`, a ~90-line drop-in on `ws` + the SDK's `signAccessToken`/`decodeMessage`/`sendRaw` that sends a User-Agent (→ gotchas.md #19).
+**Known gaps (Node):** no Safe-multisig cancel; `payment` namespace is the checker API, not card payment. `BlazeKeystoreClient` `7.6.0` couldn't connect (`10006`, no UA); **fixed in `7.7.2`**, but `7.7.2` `BlazeKeystoreClient` reconnects immediately with zero backoff on close, `stopLoop()` does not prevent reconnect (hardened post-`7.7.2` on `main`), and the WS handshake omits `X-Request-Id` — prefer `assets/scaffold-bot-echo/node/blaze-client.mjs` in production (→ gotchas.md #19, #24, #25).
 
-## Ruby — `mixin_bot` gem (≥ 3.0.2)
+## Ruby — `mixin_bot` gem (≥ 4.0.0)
 
-Repo `an-lee/mixin_bot` (parity-mapped to the Go SDK; ships `API_COVERAGE.md`). **Requires Ruby ≥ 4.0** (gemspec `required_ruby_version >= 4.0.0`). Configure via `MixinBot.configure do self.app_id = … end` (the block runs with `instance_exec`: a `|config|` param is `nil`) or per-bot `MixinBot::API.new(...)`. API modules: Me/User/Asset/NetworkAsset/Transfer/Transaction/Output/Snapshot/Multisig/Withdraw/Conversation/Message/EncryptedMessage/Blaze/Attachment/Auth/Pin/Tip/Inscription/ComputerApi. Notables: `create_transfer(members:, asset_id:, amount:, memo:, trace_id:)` (Safe pipeline), `build_utxos`, `build_safe_transaction`, `sign_safe_transaction`, `send_safe_transaction`, `safe_snapshots`, `create_safe_multisig_request`, `MixinBot::MixAddress/Invoice/UrlScheme/Transaction`, Blaze via `start_blaze_connect` (EventMachine) / `blaze_async` / Puma plugin `:mixin_blaze` with `blaze_ack_policy :on_receipt|:after_handler`. Errors: `MixinBot::APIError` subclasses with `retryable?`/`throttle?`.
+Repo `an-lee/mixin_bot` (parity-mapped to the Go SDK; ships `API_COVERAGE.md`). **Requires Ruby ≥ 4.0** (gemspec `required_ruby_version >= 4.0.0`). Configure via `MixinBot.configure do self.app_id = … end` (the block runs with `instance_exec`: a `|config|` param is `nil`) or per-bot `MixinBot::API.new(...)`. API modules: Me/User/Asset/NetworkAsset/Transfer/Transaction/Output/Snapshot/Multisig/Withdraw/Conversation/Message/EncryptedMessage/Blaze/Attachment/Auth/Pin/Tip/Inscription/ComputerApi. Notables: `create_transfer(members:, asset_id:, amount:, memo:, trace_id:)` (Safe pipeline), `build_utxos`, `build_safe_transaction`, `sign_safe_transaction`, `send_safe_transaction`, `safe_snapshots`, `create_safe_multisig_request`, `MixinBot::MixAddress/Invoice/UrlScheme/Transaction`, Blaze via `start_blaze_connect` (EventMachine) / `blaze_async` / Puma plugin `:mixin_blaze` with `blaze_ack_policy :on_receipt|:after_handler`. Errors: `MixinBot::APIError` subclasses with `retryable?`/`throttle?`, and `MixinBot::DecryptionError < MixinBot::ArgumentError < MixinBot::Error`.
 
-**Known gaps (Ruby):** Safe-multisig cancel; some helpers expect the optional `mixin` CLI for native raw-tx encode/decode.
+4.0.0 highlights: 5-min default JWT (`exp_in: 300`), `jti = request_id`, official OAuth claims (`MixinBot.utils.oauth_access_token`), `tip_body*` returns SHA-256 digests (do not double-hash), `safe_outputs` defaults `limit: 250` (API order, drops default `order=ASC` & zero `offset`), deterministic XIN ghost keys require `spend_key` when `trace_id` is passed, `decrypt_message` raises `DecryptionError` instead of returning `""`, libsodium Ed25519/Curve25519, HTTP/HTTPS proxy config.
+
+**Known gaps (Ruby):** Safe-multisig cancel; some helpers expect the optional `mixin` CLI for native raw-tx encode/decode; published `4.0.0` `base_message_params` still writes `data:` (fixed post-`4.0.0` on `main` `f96fbef8` to `data_base64:`), and unreleased `main` is removing `faye-websocket` in favor of `async-websocket` only.
 
 ## Other languages (docs-listed, not verified here)
 
@@ -78,6 +80,6 @@ Kotlin/Java, Python, PHP, C# SDKs exist per the docs overview (`docs/app/sdk/*`)
 
 ## Sources
 
-- Go v3.25.7 source zip (proxy.golang.org), per-file export scan — 2026-10-11.
-- Node 7.6.0 `dist/index.d.ts` + `dist/blaze/index.d.ts` — 2026-10-11.
-- `mixin_bot` 3.0.2 README + module map (rubygems.org, repo `an-lee/mixin_bot`) — 2026-10-11.
+- Go v4.1.1 source zip (proxy.golang.org) & compare `v3.25.7..v4.1.1`, per-file export scan — 2026-12-29.
+- Node 7.7.2 `dist/index.d.ts` + `dist/blaze/index.d.ts` + `src/{blaze,client}` — 2026-12-29.
+- `mixin_bot` 4.0.0 `API_COVERAGE.md`, `CHANGELOG.md`, `mixin_bot.gemspec` (repo `an-lee/mixin_bot`) — 2026-12-29.

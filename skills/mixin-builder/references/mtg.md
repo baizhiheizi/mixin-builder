@@ -1,16 +1,16 @@
 # MTG — Mixin Trusted Group
 
-An MTG is a **consensus group of Mixin bots** that jointly controls one on-chain balance and computes one deterministic action log. This is the Go-only domain: the reference library is `github.com/MixinNetwork/safe` **v0.28.2** (module proxy `@latest`, 2026-10-11) package `mtg`, and the canonical production deployment is `github.com/MixinNetwork/computer` (HEAD fetched 2026-10-11), which drives Mixin Computer over Solana. Node/Ruby SDKs have no MTG runtime — they only *send into* a group (below).
+An MTG is a **consensus group of Mixin bots** that jointly controls one on-chain balance and computes one deterministic action log. This is the Go-only domain: the reference library is `github.com/MixinNetwork/safe` **v0.32.0** (checked 2026-12-29) package `mtg`, and the canonical production deployment is `github.com/MixinNetwork/computer` **`v0.10.2`** (`8ae575d`, 2026-12-22), which drives Mixin Computer over Solana. Node/Ruby SDKs have no MTG runtime — they only *send into* a group (below).
 
-> ⚠️ MTG documentation was **deleted** from developers.mixin.one (commit `48398f1`, 2026-08-02). This file plus the two source repos are the only reference; everything here was read from `github.com/MixinNetwork/safe@v0.28.2` and `github.com/MixinNetwork/computer` HEAD (2026-10-11).
+> ⚠️ MTG documentation was **deleted** from developers.mixin.one (commit `48398f1`, 2026-08-02). This file plus the two source repos are the only reference; everything here was read from `github.com/MixinNetwork/safe` (`v0.28.2`, diffed through `v0.32.0`) and `github.com/MixinNetwork/computer` (`v0.10.2`).
 
 ## What an MTG is
 
 A group is the fixed tuple **(members, threshold, epoch)**:
 
-- **Group MIX address** = `MIX(members, threshold)` — members sorted before encoding. All funds users send land here as UTXOs. (go: safe@v0.28.2 mtg/utils.go `NewMixAddress`; go: bot-api-go-client v3.25.7 mix.go)
+- **Group MIX address** = `MIX(members, threshold)` — members sorted before encoding. All funds users send land here as UTXOs. (go: safe@v0.32.0 mtg/utils.go `NewMixAddress`; go: bot-api-go-client/v4 v4.1.1 mix.go)
 - **extra** on each output dispatches the output to the owning application: `extra = base64rawurl(uuid16(appId) || memo)`, hex-encoded on chain. (mtg/utils.go `EncodeMixinExtraBase64` / `DecodeMixinExtraHEX`)
-- **Messenger group conversation** carries the MPC traffic between nodes (encrypted messages, see MPC section). (safe@v0.28.2 messenger/)
+- **Messenger group conversation** carries the MPC traffic between nodes (encrypted messages, see MPC section). (safe@v0.32.0 messenger/)
 - **Genesis identity** = `sha256(sort(members) joined || ":" || threshold || ":" || epoch)`; every node derives it independently and the store refuses a mismatched genesis on boot. (mtg/group.go `generateGenesisId`, `BuildGroup`)
 
 ## Node roles
@@ -21,7 +21,7 @@ Even when compiled into one binary (`computer boot`), the roles are separate cod
 |---|---|---|
 | **observer** | Watches the external world and **commits facts as Mixin transactions** to the group (price info, session proposals, confirmed Solana calls…). Exactly one node: `observer-id` in config. | solana/observer.go `bootObserver` (returns immediately if `node.id != conf.ObserverId`) |
 | **signer** | Runs MPC rounds (keygen / threshold signatures) triggered by observer-proposed transactions, messages flowing over the messenger group. Every node runs this. | solana/signer.go `bootSigner` |
-| **worker** | Deterministically processes the ordered input stream and emits group transactions. Implemented per app; attached via `group.AttachWorker(appId, wkr)`. | safe@v0.28.2 mtg/group.go `Worker` interface |
+| **worker** | Deterministically processes the ordered input stream and emits group transactions. Implemented per app; attached via `group.AttachWorker(appId, wkr)`. | safe@v0.32.0 mtg/group.go `Worker` interface |
 
 Bootstrap order in `cmd/computer.go`: read TOML → `mtg.OpenSQLite3Store(store-dir + "/mtg.sqlite3")` → `mtg.BuildGroup` → `group.EnableDebug()` (turns on replay checks) → `messenger.NewMixinMessenger(ctx, conf, genesisMembers)` → `computer.NewNode(...)` → `node.Boot` → attach worker → `group.Run(ctx)` (blocking).
 
@@ -34,7 +34,7 @@ GET /safe/outputs?members=<HashMembers(sorted members)>&threshold=<t>&order=ASC&
 ```
 
 - `offset` is the numeric **UTXO sequence**, not a timestamp; poll ascending. (mtg/drain.go `readSafeOutputsAsUnspent`; same endpoint shape as go output.go `ListOutputs`)
-- The `members` param is `HashMembers(sorted members)` — the hash of the sorted member list (`mixinnet.HashMembers` in safe@v0.28.2); sort before hashing or you query a different group.
+- The `members` param is `HashMembers(sorted members)` — the hash of the sorted member list (`mixinnet.HashMembers` in safe@v0.32.0); sort before hashing or you query a different group.
 - The drain loop persists a checkpoint property (`outputs-draining-checkpoint`) and re-reads on error; outputs are processed in chunks of ≤64. (mtg/drain.go `drainOutputsFromNetwork`)
 - **Epoch filter**: any output with `sequence < epoch` is ignored — this is how a migrated group ignores pre-migration history. (drain.go `processSafeOutputs`)
 - **Snapshots (`GET /safe/snapshots`) are NOT consensus input** — they are user-facing history/notifications only. Do not drive worker logic off snapshots.
@@ -49,6 +49,8 @@ signTransactions         → build raw tx, create+sign SAFE multisig per asset
 publishTransactions      → wait request state == spent, mark Snapshot
 confirmWithdrawalTransactions → verify withdrawal hash on chain
 ```
+
+`safe v0.32.0` hardening (`v0.28.2..v0.32.0`): `Group.Run` logs and retries `publishTransactions` / `confirmWithdrawalTransactions` errors instead of panicking; `GetKernelTransaction` verifies payload hash and returns structured errors; `CheckAssetBalanceForStorageAt` allows exact balance (`>=` instead of `>`); SQLite scanners check `rows.Err()`.
 
 ## Determinism rules
 
@@ -107,12 +109,12 @@ profile-port = 12345                    # pprof
 log-level = 3
 ```
 
-Bare library usage (safe@v0.28.2 mtg/example.toml): top-level `store-dir`, `project`; `[app]` keystore; `[genesis]` members/threshold/epoch. Messenger section keys (`MixinConfiguration` toml tags): `user`, `session`, `key`, `conversation`, `send-buffer`, `receive-buffer` (safe messenger/mixin.go). Genesis fields must be identical across nodes; only `[app]` differs.
+Bare library usage (safe@v0.32.0 mtg/example.toml): top-level `store-dir`, `project`; `[app]` keystore; `[genesis]` members/threshold/epoch. Messenger section keys (`MixinConfiguration` toml tags): `user`, `session`, `key`, `conversation`, `send-buffer`, `receive-buffer` (safe messenger/mixin.go). Genesis fields must be identical across nodes; only `[app]` differs.
 
 ## Sending to an MTG from client code
 
 1. Compute the recipient: `MIX(members, threshold)` with members sorted — Go `bot.NewUUIDMixAddress(members, threshold)`, Node `buildMixAddress({members, threshold})`. Do not hand-assemble.
-2. Build the extra: Go `bot.EncodeMtgExtra(appId, memo)` / Node `encodeMtgExtra(app_id, extra)` → `base64rawurl(uuid16(appId) || memo)` (go: computer.go v3.25.7; node: 7.6.0). The appId is the **worker** the output is dispatched to.
+2. Build the extra: Go `bot.EncodeMtgExtra(appId, memo)` / Node `encodeMtgExtra(app_id, extra)` → `base64rawurl(uuid16(appId) || memo)` (go: computer.go v4.1.1; node: 7.7.2). The appId is the **worker** the output is dispatched to.
 3. Send a normal Safe transfer to the MIX address carrying that extra (Go `SendTransferTransaction` / Node `sendTransactions`; → payments.md). Amount must clear dust minimums (error 20120 transfer too small).
 4. Memo payload > 256 B cannot ride the tx — use the storage-entry pattern (XIN storage tx referenced from the operational tx; → payments.md).
 
@@ -144,13 +146,13 @@ Session lifecycle (computer signer.go): the observer proposes a session by sendi
 
 - **Exactly-once across restarts**: restart a node mid-stream and diff `SELECT output_id, action_state FROM actions` before/after — every output appears once, `Initial`→`Done` monotonic; the drain checkpoint + `writeOutputAndAction` idempotency guarantee no double-processing. Then confirm spend-through: `GET /safe/outputs?members=<hash>&threshold=<t>&state=spent` contains the group's emitted transactions with `sequence > epoch`.
 - **Deterministic agreement**: run two nodes with identical `[genesis]` against the same stream and diff their emitted transaction lists (`SELECT trace_id, hash FROM transactions WHERE state=13`) — must be identical.
-- **Threshold-sign failures alert**: sessions stuck past `SessionTimeout` log `store.FailSession` and vanish from `ListPreparedSessions`; point `monitor-conversation-id` at an admin chat (cmd/computer.go `MonitorComputer`) and assert an alert arrives. For a computer-style deployment also poll the node HTTP index (`GET /` → `height`, `members`, `observer`, `params`, `payer`, `version`) and `GET /system_calls/:id` for call states (go: computer solana/http.go; live: computer.mixin.one 2026-10-11).
+- **Threshold-sign failures alert**: sessions stuck past `SessionTimeout` log `store.FailSession` and vanish from `ListPreparedSessions`; point `monitor-conversation-id` at an admin chat (cmd/computer.go `MonitorComputer`) and assert an alert arrives. For a computer-style deployment also poll the node HTTP index (`GET /` → `height`, `members`, `observer`, `params`, `payer`, `version`) and `GET /system_calls/:id` for call states (go: computer solana/http.go; live: computer.mixin.one 2026-12-29).
 
 ## Sources
 
-- go: `github.com/MixinNetwork/safe` v0.28.2 — `mtg/{group,action,output,drain,iteration,transaction,utils,store,config}.go`, `messenger/mixin.go` (module zip from proxy.golang.org, fetched 2026-10-11)
-- go: `github.com/MixinNetwork/computer` HEAD — `cmd/computer.go`, `config/example.toml`, `solana/{node,observer,signer,frost,http,request}.go`, `store/work.go` (codeload via RefComputer, 2026-10-11)
-- go: `github.com/MixinNetwork/multi-party-sig` v0.7.0 — `protocols/frost/{frost.go,keygen,sign}` (module zip, 2026-10-11)
-- go: bot-api-go-client v3.25.7 — computer.go `EncodeMtgExtra`, mix.go, output.go, safe_multisigs.go
-- live: computer.mixin.one 2026-10-11
-- docs: none — MTG pages deleted from developers.mixin.one (commit 48398f1)
+- go: `github.com/MixinNetwork/safe` `v0.28.2` (full read 2026-10-11) + compare `v0.28.2..v0.32.0` (`mtg/{group,rpc,sqlite3,store,transaction,drain,deposit,utils}.go`, 2026-12-29)
+- go: `github.com/MixinNetwork/computer` `v0.10.2` (`8ae575d`, 2026-12-22)
+- go: `github.com/MixinNetwork/multi-party-sig` `v0.7.0` — `protocols/frost/{frost.go,keygen,sign}` (still `@latest` 2026-12-29)
+- go: `bot-api-go-client/v4` `v4.1.1` — `computer.go` `EncodeMtgExtra`, `mix.go`, `output.go`, `safe_multisigs.go`
+- live: `computer.mixin.one` 2026-12-29
+- docs: none — MTG pages deleted from developers.mixin.one (commit `48398f1`)

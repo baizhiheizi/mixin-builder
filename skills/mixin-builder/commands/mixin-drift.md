@@ -6,13 +6,13 @@ Compare what this project has installed with what the skill has verified. Load t
 
 ## 1. Installed versions
 
-- Go: `github.com/MixinNetwork/bot-api-go-client/v3` in `go.mod` / `go.sum`
+- Go: `github.com/MixinNetwork/bot-api-go-client/v4` in `go.mod` / `go.sum` (if still on `/v3`, check v4 migration)
 - Node: `@mixin.dev/mixin-node-sdk` in `package.json` / lockfile
 - Ruby: `mixin_bot` in `Gemfile` / `Gemfile.lock`
 
 ## 2. Verified versions
 
-The matrix in `references/compatibility.md` (Go v3.25.7 · Node 7.6.0 · Ruby 3.0.2 · docs 2026-08-02, with check dates).
+The matrix in `references/compatibility.md` (Go v4.1.1 · Node 7.7.2 · Ruby 4.0.0 · docs 2026-08-02, checked 2026-12-29).
 
 ## 3. Compare
 
@@ -24,4 +24,4 @@ The matrix in `references/compatibility.md` (Go v3.25.7 · Node 7.6.0 · Ruby 3.
 
 A table: dependency | installed | verified | verdict.
 
-Then: which SDK calls in this project need re-reading from installed source, plus any behavior notes from the compatibility matrix that affect them (e.g. Node SDK `BlazeKeystoreClient` 7.6.0 gets `10006` — `gotchas.md` #19; Ruby 3.x needs Ruby ≥ 4.0).
+Then: which SDK calls in this project need re-reading from installed source, plus any behavior notes from the compatibility matrix that affect them (e.g. Node SDK ≤ `7.6.0` `BlazeKeystoreClient` gets `10006` — fixed in `7.7.2`, which also removed `msg.data`/`parse`, `gotchas.md` #19/#25; 5-min JWT max & `X-Request-Id == jti`, `gotchas.md` #24; Ruby 3.x/4.x needs Ruby ≥ 4.0).

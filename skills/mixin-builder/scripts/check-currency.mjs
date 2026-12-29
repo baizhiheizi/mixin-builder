@@ -9,7 +9,7 @@
 //   node check-currency.mjs --deep     # re-extract surfaces even when versions match
 //
 // Sources of truth (NEVER the GitHub releases API — it lags tags; see compatibility.md):
-//   Go    : https://proxy.golang.org/github.com/!mixin!network/bot-api-go-client/v3/@latest
+//   Go    : https://proxy.golang.org/github.com/!mixin!network/bot-api-go-client/v4/@latest
 //   Node  : https://registry.npmjs.org/@mixin.dev/mixin-node-sdk/latest
 //   Ruby  : https://rubygems.org/api/v1/gems/mixin_bot.json
 //   Docs  : https://api.github.com/repos/MixinNetwork/developers.mixin.one/commits?path=developers-docs/docs
@@ -33,7 +33,7 @@ const BASELINE = path.join(HERE, "baseline.json");
 const SKILL_ROOT = path.resolve(HERE, "..");
 const ASSETS = path.join(SKILL_ROOT, "assets");
 
-const GO_MODULE_PATH = "github.com/!mixin!network/bot-api-go-client/v3";
+const GO_MODULE_PATH = "github.com/!mixin!network/bot-api-go-client/v4";
 
 // Mixin first-party code the skill cites file-by-file (compatibility.md matrix rows
 // "Mixin Messenger iOS/Android/Desktop" + "mixin_bot_sdk_dart"). These repos push
@@ -46,7 +46,8 @@ const REPOS = [
     branch: "master",
     watch: [
       "Mixin/Constants/MixinURL.swift",
-      "Mixin/UserInterface/Controllers/Wallet/Payment/", // SafeURL, MultisigURL, TIPURL, TradeURL, CodeURL, SafePaymentURL
+      "Mixin/UserInterface/Controllers/Wallet/Payment/", // SafeURL, MultisigURL, TIPURL, CodeURL, SafePaymentURL
+      "Mixin/UserInterface/Controllers/Wallet/Trade/TradeURL.swift",
       "Mixin/UserInterface/Windows/UrlWindow.swift",
       "Mixin/UserInterface/Controllers/Common/Web/", // WebViewMessageHandler, MixinWebViewController
       "Mixin/UserInterface/Controllers/Common/Model/MixinWebContext.swift",
@@ -115,7 +116,16 @@ const notes = [];
 const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...opts });
 
 async function json(url) {
-  const res = await fetch(url, { headers: { "User-Agent": "mixin-builder-check-currency" } });
+  const isGitHubApi = url.startsWith("https://api.github.com/");
+  const headers = { "User-Agent": "mixin-builder-check-currency" };
+  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+  if (isGitHubApi && token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(url, { headers });
+  if (isGitHubApi && res.status === 403) {
+    try {
+      return JSON.parse(sh("gh", ["api", url.slice("https://api.github.com/".length)]));
+    } catch { /* fall through to HTTP 403 error */ }
+  }
   if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
   return res.json();
 }
@@ -125,7 +135,7 @@ async function json(url) {
 function extractDir(file, dest, kind) {
   fs.mkdirSync(dest, { recursive: true });
   if (kind === "zip") {
-    try { sh("tar", ["-xf", file, "-C", dest]); return; } catch { /* fall through */ }
+    try { sh("tar", ["-xf", file, "-C", dest], { stdio: "ignore" }); return; } catch { /* fall through */ }
     sh("unzip", ["-q", file, "-d", dest]);
   } else {
     sh("tar", ["-xzf", file, "-C", dest]);
@@ -164,12 +174,7 @@ function nodeSurface(pkgDir) {
     return fs.existsSync(p) ? fs.readFileSync(p, "utf8") : "";
   };
   for (const src of [read("dist/index.d.ts"), read("dist/blaze/index.d.ts")]) {
-    for (const m of src.matchAll(/declare (?:const|function) ([A-Za-z_$][\w$]*)/g)) names.add(m[1]);
-    const exp = /export \{([^}]+)\}/.exec(src)?.[1] ?? "";
-    for (const n of exp.split(",")) {
-      const t = n.trim().split(/\s+as\s+/)[0];
-      if (t) names.add(t);
-    }
+    for (const m of src.matchAll(/^declare (?:const|function|class) ([A-Za-z_$][\w$]*)/gm)) names.add(m[1]);
   }
   return [...names].sort();
 }

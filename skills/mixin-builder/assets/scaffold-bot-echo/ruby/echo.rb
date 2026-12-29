@@ -48,7 +48,7 @@ def deterministic_reply_id(inbound_id)
 end
 
 KEYSTORE = load_keystore
-# mixin_bot 3.x runs this block with instance_exec: use self.x =, not a |config| param (that is nil).
+# mixin_bot 3.x/4.x runs this block with instance_exec: use self.x =, not a |config| param (that is nil).
 MixinBot.configure do
   self.app_id = KEYSTORE['app_id']
   self.session_id = KEYSTORE['session_id']
