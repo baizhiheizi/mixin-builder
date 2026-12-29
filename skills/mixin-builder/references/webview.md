@@ -60,9 +60,78 @@ Keep using the SDK wrapper rather than poking `window.webkit` yourself — it al
 
 ### Theme
 
-- Advertise your theme color; Messenger colors the status bar / title bar from it: `<meta name="theme-color" content="#673ab8">` (docs: app/design/color.md). No gradients.
-- Dark mode: the client follows the system appearance automatically; in-page, react to `prefers-color-scheme` media queries and/or read `ctx.appearance` (`'light' | 'dark'`). Call `reloadTheme()` after swapping `theme-color` dynamically (docs: app/design/dark-mode.md).
+- Advertise your theme color with a **hex `#RRGGBB` value**; Messenger colors the status bar / title bar from it: `<meta name="theme-color" content="#673ab8">` (docs: app/design/color.md). No gradients.
+  - **Hex-only `#RRGGBB`:** Android (`WebFragment.kt` `setStatusBarColor` → `color.toColorInt()`) and iOS (`MixinWebViewController.swift` `reloadTheme` → `UIColor(hexString:)`) both reject CSS Color 4 strings (`oklch()`, `rgb()`, `hsl()`) and silently fall back to default chrome colors.
+  - **Keep a single `<meta name="theme-color">` tag:** Android's `themeColorScript` scans forward (`i = 0..n-1`, first match wins) while iOS's `Script.getThemeColor` scans backward (`i = n-1..0`, last match wins). Duplicate tags cause opposite colors per platform — mutate `content` on the single tag in place.
+- Dark mode: the client follows the system appearance automatically; in-page, react to `ctx.appearance` (`'light' | 'dark'`) first and fall back to `prefers-color-scheme`.
+- **Call `reloadTheme()` on dynamic theme changes:** mutating `<meta name="theme-color">` alone does not repaint the native status bar or floating capsule. Invoke `window.MixinContext.reloadTheme()` (Android) or `window.webkit.messageHandlers.reloadTheme.postMessage("")` (iOS), wrapped in `try/catch`, and only when `content` actually changed (docs: app/design/dark-mode.md).
+- **Re-sync across full-page morphs:** frameworks that morph `<body>` and replace `<head>` meta tags on navigation or locale switch (e.g., Turbo `morph`) can revert `<meta name="theme-color">` and theme attributes to SSR defaults without re-running mount hooks. Re-apply from stored preference on morph/load events.
 - For full-screen layouts enable **Immersive mode** in the dashboard (Information → Immersive checkbox): you control everything except the status bar; `ctx.immersive` reflects it in-page (docs: app/design/immersive-mode.md).
+
+### Immersive layout, safe areas, and native capsule geometry
+
+Both mobile clients already position the webview **below the status bar** natively, yet applying `env(safe-area-inset-top)` in CSS breaks layout on Android:
+
+- **Android double-padding (`WebFragment.kt` `applySafeTopPadding`):** pads native `container_view` by `statusBars().top` and returns `WindowInsetsCompat` **unconsumed**. With `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">`, Chromium WebView still exposes `env(safe-area-inset-top)` (~44–50 px), creating an empty gap above the web navbar and pushing top-anchored toasts down below Mixin's floating capsule.
+- **iOS (`WebView.xib`):** `webViewWrapperView.top` is pinned below `statusBarBackgroundView` (`safeArea.top` in immersive mode; `titleWrapperView.bottom` otherwise), while `webViewWrapperView.bottom` is pinned to `superview.bottom`. Top is cleared natively; **`env(safe-area-inset-bottom)` MUST be preserved** for the iOS home indicator and Android gesture bar.
+
+Recommended boot + CSS pattern:
+
+```html
+<script>
+  (function () {
+    var root = document.documentElement;
+    var defaultPlatform = null;
+    var raw = "{}";
+    try {
+      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.MixinContext) {
+        defaultPlatform = "iOS";
+        raw = prompt("MixinContext.getContext()") || "{}";
+      } else if (window.MixinContext && typeof window.MixinContext.getContext === "function") {
+        defaultPlatform = "Android";
+        raw = window.MixinContext.getContext() || "{}";
+      }
+    } catch (e) {}
+    var ctx = {};
+    try { ctx = JSON.parse(raw) || {}; } catch (e) {}
+    var platform = ctx.platform || defaultPlatform;
+    if (ctx.immersive) root.dataset.mixinImmersive = "true";
+    if (platform === "iOS" || platform === "Android") root.dataset.mixinMobile = "true";
+  })();
+</script>
+```
+
+```css
+:root { --safe-top: env(safe-area-inset-top, 0px); }
+:root[data-mixin-mobile="true"] { --safe-top: 0px; }
+```
+
+- Run the detection **synchronously in `<head>`** before first paint (not after JS framework hydration) to prevent a topbar layout jump. Always guard `prompt("MixinContext.getContext()")` / `JSON.parse` with `try/catch` and `"{}"` fallback — iOS can return `null` or `""`.
+- Infer `platform` (`'iOS'` / `'Android'`) from the bridge object when `ctx.platform` is omitted (so malformed or throwing context calls on mobile still zero `--safe-top`). Match selector specificity (`:root[data-mixin-mobile="true"]`) so the override beats theme `:root:is(...)` token blocks.
+- Keep `env(safe-area-inset-bottom)` on bottom tab bars, floating action buttons, bottom-anchored composer bars, and bottom-sheet modal footers.
+
+#### Native floating capsule (`••• | ×`) geometry
+
+Verified directly against client layouts:
+
+| Client | Control & size | Offset from top/end | Vertical pill center | Native title bar |
+|---|---|---|---|---|
+| Android (`fragment_web.xml`) | `web_control` `88dp × 32dp` | `marginTop: 6dp`, `marginEnd: 6dp` | `22dp` | `title_ll` `44dp` (`icon_iv` `30dp`, `title_tv` `marginEnd: 100dp`) |
+| iOS (`WebView.xib`) | `pageControlView` `88pt × 40pt` | `top: 0pt`, `trailing: 10pt` | `20pt` | `titleWrapperView` `44pt` |
+
+Layout rules that keep Android and iOS pixel-aligned:
+
+1. **Flat full-width sticky topbar** (`44px` tall on mobile; `min-height: 52px` on Desktop immersive) — never float a rounded pill navbar behind Mixin's native capsule (double-pill collision).
+2. **Reserve `padding-inline-end: 104px`** (`88 + 6..10 + 6..10`) on immersive topbars so right-edge actions never slide beneath the capsule.
+3. **Match mobile immersive control heights** (`30px` brand mark, `32px` CTA/avatar pills) to align visually with Mixin's `32px` capsule.
+4. **Don't mirror `•••`:** avoid placing a three-dot menu icon beside Mixin's native `••• | ×` capsule (use a distinct hamburger `☰` or settings icon). Budget horizontal space for `360px` Android and `375px` iOS widths (`360 - 12 - 104 = 244px` usable).
+
+#### Popovers, dialogs, and soft keyboards
+
+- **Popover UA defaults:** native `[popover]` styles (`inset: 0; margin: auto`) can fight JS positioning in Android/iOS WebViews. Set `inset: auto; max-height: min(75dvh, 32rem); overflow-y: auto;` on positioned menus, and keep z-index above sticky headers for non-top-layer fallbacks.
+- **Viewport clamping & capsule clearance:** clamp popover coordinates against `window.visualViewport?.width` / `height` (falling back to `documentElement.clientWidth` / `clientHeight`) so soft keyboards don't push menus off-screen, and enforce a `>= 50px` top gutter when `immersive === true` so flipped menus never cover the `44px` native capsule.
+- **Tall mobile bottom sheets:** cap **both** `<dialog>` and its inner flex `.dialog-panel` at `max-h-[calc(100dvh-4.5rem)]` with `flex flex-col overflow-hidden` on the panel and `flex-1 min-h-0 overflow-y-auto` on the scroll body. Setting `max-h` only on `<dialog>` (which has `overflow: hidden`) clips the submit button on short viewports instead of scrolling.
+- **Fixed bottom bars:** any mobile fixed composer/toolbar needs matching bottom padding on `<main>` or the page container (`calc(<bar-height> + env(safe-area-inset-bottom))`) so it doesn't obscure the final row or pagination.
 
 ## Design conventions (docs: app/design/*)
 
@@ -88,14 +157,16 @@ Keep using the SDK wrapper rather than poking `window.webkit` yourself — it al
 
 - **Open on all three platforms**: `getMixinContext().platform` must report `iOS` / `Android` / `Desktop` respectively on real devices; in a desktop browser without Messenger it returns `{}` — confirm your fallback renders.
 - **Handoff + whitelist**: from chat, tap your APP_CARD → page opens in webview (not external browser); `conversation_id` matches the chat you sent the card to; with the domain removed from Resource Patterns the tap no longer opens it.
-- **Theme**: flip OS light/dark → page follows (`prefers-color-scheme` / `ctx.appearance`), title/status bar color matches `theme-color`; after dynamic change `reloadTheme()` recolors the chrome.
+- **Safe areas & immersive header**: with `viewport-fit=cover` on real Android & iOS immersive devices, confirm zero extra gap above the topbar (`--safe-top: 0px`), bottom home indicator padding remains intact, the `44px` header centers cleanly against the native `••• | ×` capsule with `104px` right clearance, and no horizontal overflow occurs at `360px` (Android) or `375px` (iOS).
+- **Theme**: flip OS light/dark or in-app toggle → page follows (`ctx.appearance` / `prefers-color-scheme`), single `<meta name="theme-color">` carries `#RRGGBB` hex, `reloadTheme()` recolors the native status bar & capsule immediately, and full-page morphs / locale switches preserve the selected theme.
+- **Popovers & dialogs**: with a soft keyboard open or short screen height, popovers clamp inside `visualViewport` below the `50px` immersive top line and tall bottom sheets scroll cleanly inside `calc(100dvh - 4.5rem)` without clipping their submit button.
 - **Bridge calls**: `getAssets(['c94ac88f-…'])` callback returns the XIN balance; `close()` returns to the chat.
 
 ## Sources
 
 - node: `@mixin.dev/mixin-node-sdk` 7.6.0 — `dist/index.d.ts` (WebViewApi, Context, WebviewAsset, window bridges), `dist/index.js` (WebViewApi implementation, prompt/callback plumbing)
-- iOS client: MixinNetwork/ios-app master @ 2026-10-17 (v6.3.4) — `WebViewMessageHandler.swift` (bridge inventory, TIP rejection, signBotSignature), `MixinWebViewController.swift` (getAssets gating, prompt plumbing), `MixinWebContext.swift` (context payload, IMMERSIVE, UA)
-- Android client: MixinNetwork/android-app master @ 2026-10-17 — `WebFragment.kt` (`WebAppInterface` full bridge incl. getTipAddress/tipSign/verifyPin/showToast, getAssets gating, botSign)
+- iOS client: MixinNetwork/ios-app master @ 2026-10-17 (v6.3.4) — `WebViewMessageHandler.swift` (bridge inventory, TIP rejection, signBotSignature), `MixinWebViewController.swift` (getAssets gating, prompt plumbing, `reloadTheme`, `Script.getThemeColor`), `WebViewController.swift` (statusBar/capsule styling), `WebView.xib` (`pageControlView` `88×40pt` geometry, `statusBarBackgroundView` / `webViewWrapperView` constraints), `MixinWebContext.swift` (context payload, IMMERSIVE, UA)
+- Android client: MixinNetwork/android-app master @ 2026-10-17 — `WebFragment.kt` (`WebAppInterface` full bridge incl. getTipAddress/tipSign/verifyPin/showToast/reloadTheme, getAssets gating, botSign, `applySafeTopPadding`, `themeColorScript`, `setStatusBarColor`), `fragment_web.xml` (`web_control` `88×32dp` geometry, `title_ll` `44dp`)
 - Desktop client: MixinNetwork/flutter-app main @ 2026-10-16 (v6.3.1) — `web_view_desktop.dart` (context-only injection, UA)
 - docs: app/getting-started/create-app.md (Home URL, Resource Patterns, Immersive)
 - docs: app/design/{overview,title-bar,dark-mode,immersive-mode,floating-menu,color,sticker,user-interaction}.md (HEAD 2026-10-05)

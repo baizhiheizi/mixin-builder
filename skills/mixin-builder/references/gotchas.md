@@ -131,3 +131,15 @@ Ordered by how often they bite (16–19 added 2026-10-12/13, not yet ranked). Ea
 **Symptom:** a new-style card (no legacy `action`) sends fine but the recipient's iOS client shows no card at all.
 **Cause:** iOS decodes V1 cards with `shareable` as a **required** key (`AppCardData.V1Content.init(from:)`, ios-app@master) — omit it and the whole payload fails to decode. Docs describe it as optional-with-default, which iOS does not honor.
 **Fix:** always include `"shareable": true|false` in V1 cards (and remember forwarding additionally requires every action to be a `mixin`/`http`/`https` URL — `input:` actions make the card unforwardable). Legacy `action`-style cards don't need it.
+
+## 22. Double top gap below status bar in Android Mixin immersive WebView
+
+**Symptom:** in Mixin Messenger Android immersive mode, a blank ~44–50 px strip appears above the web navbar, pushing the header below Mixin's top-right `••• | ×` capsule and leaving top-anchored toasts floating halfway down the screen.
+**Cause:** `WebFragment.kt` (`applySafeTopPadding`) already pads native `container_view` by `statusBars().top`, then returns `WindowInsetsCompat` unconsumed. With `viewport-fit=cover`, Chromium WebView still exposes `env(safe-area-inset-top)`, so CSS double-pads the top (iOS `WebView.xib` also pins `webViewWrapperView.top` below `statusBarBackgroundView`).
+**Fix:** define `--safe-top: env(safe-area-inset-top, 0px)` on `:root` and override `:root[data-mixin-mobile="true"] { --safe-top: 0px; }` (matching specificity) from a synchronous inline `<head>` script before first paint — guard `prompt("MixinContext.getContext()")` / `JSON.parse` with `try/catch` and infer platform from the bridge object when missing. Keep `env(safe-area-inset-bottom)` intact for the home indicator and gesture bar. `webview.md` § Immersive layout, safe areas, and native capsule geometry.
+
+## 23. `theme-color` ignored or native chrome stuck after Dark/Light toggle
+
+**Symptom:** toggling in-app Light/Dark leaves Mixin's native status bar and top-right capsule stuck on the old color, or native chrome falls back to default colors regardless of your CSS theme token.
+**Cause:** three traps: (1) Android (`setStatusBarColor` → `color.toColorInt()`) and iOS (`reloadTheme` → `UIColor(hexString:)`) accept **hex `#RRGGBB` only** — CSS Color 4 strings like `oklch()`, `rgb()`, or `hsl()` are rejected; (2) Android's `themeColorScript` reads the **first** `<meta name="theme-color">` while iOS's `Script.getThemeColor` reads the **last**, so duplicate tags disagree across platforms; (3) updating `<meta name="theme-color">` alone does not repaint native chrome.
+**Fix:** keep exactly one `<meta name="theme-color">` tag, always write `#RRGGBB` hex, and call `window.MixinContext.reloadTheme()` (Android) / `window.webkit.messageHandlers.reloadTheme.postMessage("")` (iOS) in `try/catch` whenever `content` changes. Also re-sync from stored preference on full-page morphs (e.g., Turbo `morph` on locale switch) so SSR defaults don't clobber the user's theme. `webview.md` § Theme.
